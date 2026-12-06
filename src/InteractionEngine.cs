@@ -28,7 +28,6 @@ namespace DELIB_Interactions
         private static bool _active;
         private static List<InteractionDot> _snapshot = new List<InteractionDot>();
         private static PointF _cursor;
-        private static PointF _cursorSnapshot;
         private static bool _wasMouseDown;
         private static Entity _focusedEntity;
         private static Texture _handIcon;
@@ -294,7 +293,6 @@ namespace DELIB_Interactions
             lock (Sync)
             {
                 _snapshot = dots;
-                _cursorSnapshot = cursor;
             }
         }
 
@@ -338,11 +336,9 @@ namespace DELIB_Interactions
         {
             if (!_active) return;
             List<InteractionDot> dots;
-            PointF cursor;
             lock (Sync)
             {
                 dots = _snapshot;
-                cursor = _cursorSnapshot;
             }
 
             try
@@ -410,12 +406,6 @@ namespace DELIB_Interactions
                 g.DrawText("DELIB Interactions  -  hover a hand, click an option  -  release " +
                     Config.InteractionKey + " to exit", "Arial", 12f,
                     new PointF(hintRect.X + 14f, hintRect.Y + 5f), Color.FromArgb(235, 200, 220, 235));
-
-                // Dot cursor, drawn last so it sits on top of the panels.
-                g.DrawRectangle(new RectangleF(cursor.X - 5f, cursor.Y - 5f, 10f, 10f),
-                    Color.FromArgb(200, 0, 0, 0));
-                g.DrawRectangle(new RectangleF(cursor.X - 3f, cursor.Y - 3f, 6f, 6f),
-                    Color.White);
             }
             catch (Exception ex)
             {
