@@ -105,8 +105,9 @@ namespace DELIB_Interactions
             try
             {
                 NativeFunction.CallByHash<int>(SetMouseCursorActiveThisFrameHash);
-                // Look, attack/aim, melee and weapon-select controls stay disabled while interacting.
-                int[] controls = { 1, 2, 14, 15, 16, 17, 24, 25, 140, 141, 142, 257 };
+                // Look, attack/aim, melee, weapon-select, character wheel and
+                // replay-recording controls stay disabled while interacting.
+                int[] controls = { 1, 2, 14, 15, 16, 17, 19, 24, 25, 140, 141, 142, 257, 289, 290, 337 };
                 for (int i = 0; i < controls.Length; i++)
                     NativeFunction.Natives.DISABLE_CONTROL_ACTION(0, controls[i], true);
             }
