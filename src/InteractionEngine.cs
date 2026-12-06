@@ -29,6 +29,7 @@ namespace DELIB_Interactions
         private static PointF _cursor;
         private static PointF _cursorSnapshot;
         private static bool _wasMouseDown;
+        private static Point _osCenter;
         private static Entity _focusedEntity;
         private static Texture _handIcon;
         private static Texture _handIconActive;
@@ -108,8 +109,11 @@ namespace DELIB_Interactions
 
                 if (!_active)
                 {
+                    Size startRes = Game.Resolution;
+                    _cursor = new PointF(startRes.Width / 2f, startRes.Height / 2f);
                     // Swallow any button already held when interaction mode opens.
                     _wasMouseDown = true;
+                    RecenterOsCursor();
                 }
                 _active = true;
                 SuppressControls();
@@ -141,6 +145,17 @@ namespace DELIB_Interactions
                 NativeFunction.Natives.DISABLE_CONTROL_ACTION(0, 288, true);
                 NativeFunction.Natives.DISABLE_CONTROL_ACTION(0, 289, true);
                 NativeFunction.Natives.DISABLE_CONTROL_ACTION(0, 337, true);
+            }
+            catch { }
+        }
+
+        private static void RecenterOsCursor()
+        {
+            try
+            {
+                Rectangle bounds = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+                _osCenter = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+                System.Windows.Forms.Cursor.Position = _osCenter;
             }
             catch { }
         }
@@ -205,11 +220,13 @@ namespace DELIB_Interactions
             float tanY = (float)Math.Tan(fov * Math.PI / 360d);
             float tanX = tanY * res.Width / (float)res.Height;
 
-            // Absolute mouse position - no sensitivity scaling involved.
+            // Raw OS cursor deltas with per-frame recentering: 1:1 mouse movement
+            // and immune to the game's cursor confinement (which pins the Y axis).
             MouseState mouse = Game.GetMouseState();
-            _cursor = new PointF(
-                Math.Max(0f, Math.Min(res.Width, mouse.X)),
-                Math.Max(0f, Math.Min(res.Height, mouse.Y)));
+            Point osCursor = System.Windows.Forms.Cursor.Position;
+            _cursor.X = Math.Max(0f, Math.Min(res.Width, _cursor.X + (osCursor.X - _osCenter.X)));
+            _cursor.Y = Math.Max(0f, Math.Min(res.Height, _cursor.Y + (osCursor.Y - _osCenter.Y)));
+            RecenterOsCursor();
             PointF cursor = _cursor;
 
             var dots = new List<InteractionDot>();
