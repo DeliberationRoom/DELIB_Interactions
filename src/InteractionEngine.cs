@@ -27,12 +27,26 @@ namespace DELIB_Interactions
         private static bool _active;
         private static List<InteractionDot> _snapshot = new List<InteractionDot>();
         private static Entity _focusedEntity;
+        private static Texture _handIcon;
+        private static Texture _handIconActive;
 
         internal static void Start()
         {
+            _handIcon = LoadTexture(@"plugins\LSPDFR\DELIB_Interactions\hand.png");
+            _handIconActive = LoadTexture(@"plugins\LSPDFR\DELIB_Interactions\hand_active.png");
             _running = true;
             Game.RawFrameRender += Render;
             _fiber = GameFiber.StartNew(UpdateLoop, "DELIB_Interactions engine");
+        }
+
+        private static Texture LoadTexture(string path)
+        {
+            try { return Game.CreateTextureFromFile(path); }
+            catch (Exception ex)
+            {
+                Game.LogTrivial("[DELIB_Interactions] failed to load texture '" + path + "': " + ex);
+                return null;
+            }
         }
 
         internal static void Stop()
@@ -294,30 +308,51 @@ namespace DELIB_Interactions
                 {
                     if (!dot.Focused)
                     {
-                        g.DrawRectangle(new RectangleF(dot.Screen.X - 4f, dot.Screen.Y - 4f, 8f, 8f),
-                            Color.FromArgb(210, 255, 255, 255));
+                        if (_handIcon != null)
+                            g.DrawTexture(_handIcon, new RectangleF(dot.Screen.X - 13f, dot.Screen.Y - 13f, 26f, 26f));
+                        else
+                            g.DrawRectangle(new RectangleF(dot.Screen.X - 4f, dot.Screen.Y - 4f, 8f, 8f),
+                                Color.FromArgb(210, 255, 255, 255));
                         continue;
                     }
 
-                    g.DrawRectangle(new RectangleF(dot.Screen.X - 7f, dot.Screen.Y - 7f, 14f, 14f),
-                        Color.FromArgb(255, 57, 130, 181));
+                    Texture icon = _handIconActive != null ? _handIconActive : _handIcon;
+                    if (icon != null)
+                        g.DrawTexture(icon, new RectangleF(dot.Screen.X - 19f, dot.Screen.Y - 19f, 38f, 38f));
+                    else
+                        g.DrawRectangle(new RectangleF(dot.Screen.X - 7f, dot.Screen.Y - 7f, 14f, 14f),
+                            Color.FromArgb(255, 57, 130, 181));
+
+                    // Connector from the hand to the option panel.
+                    g.DrawRectangle(new RectangleF(dot.Screen.X + 12f, dot.Screen.Y - 1f, PanelOffsetX - 10f, 2f),
+                        Color.FromArgb(200, 57, 130, 181));
+
+                    // Backing card behind the option rows.
+                    float width = PanelWidth(dot.Options);
+                    g.DrawRectangle(new RectangleF(dot.Screen.X + PanelOffsetX - 6f, dot.Screen.Y - 12f,
+                        width + 12f, dot.Options.Length * RowHeight + 16f), Color.FromArgb(200, 4, 10, 16));
 
                     for (int i = 0; i < dot.Options.Length; i++)
                     {
                         RectangleF rect = GetOptionRect(dot.Screen, dot.Options, i);
                         bool hovered = i == dot.HoveredOption;
                         g.DrawRectangle(rect, hovered
-                            ? Color.FromArgb(240, 28, 65, 92)
-                            : Color.FromArgb(220, 8, 18, 28));
-                        g.DrawText(dot.Options[i], "Arial", 14f, new PointF(rect.X + 10f, rect.Y + 3f),
+                            ? Color.FromArgb(245, 28, 65, 92)
+                            : Color.FromArgb(235, 10, 22, 34));
+                        g.DrawRectangle(new RectangleF(rect.X, rect.Y, 3f, rect.Height), hovered
+                            ? Color.FromArgb(255, 130, 195, 240)
+                            : Color.FromArgb(255, 57, 130, 181));
+                        g.DrawText(dot.Options[i], "Arial", 14f, new PointF(rect.X + 12f, rect.Y + 3f),
                             hovered ? Color.White : Color.FromArgb(255, 190, 210, 224));
                     }
                 }
 
-                g.DrawText("DELIB Interactions: hover a dot and click an option. Release " +
-                    Config.InteractionKey + " to exit.", "Arial", 12f,
-                    new PointF(res.Width / 2f - 230f, res.Height - 46f),
-                    Color.FromArgb(230, 240, 248, 255));
+                float hintWidth = 560f;
+                var hintRect = new RectangleF(res.Width / 2f - hintWidth / 2f, res.Height - 54f, hintWidth, 26f);
+                g.DrawRectangle(hintRect, Color.FromArgb(170, 4, 10, 16));
+                g.DrawText("DELIB Interactions  -  hover a hand, click an option  -  release " +
+                    Config.InteractionKey + " to exit", "Arial", 12f,
+                    new PointF(hintRect.X + 14f, hintRect.Y + 5f), Color.FromArgb(235, 200, 220, 235));
             }
             catch (Exception ex)
             {

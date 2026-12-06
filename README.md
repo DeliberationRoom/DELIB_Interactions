@@ -5,11 +5,11 @@ LSPDFR community as a RAGE Plugin Hook plugin.
 
 Hold the interaction key (default **Left Alt**): the mouse cursor is freed, camera
 look is suppressed, and every interactable ped and vehicle nearby gets an on-screen
-dot. Hover a dot to expand its context menu and click an option to run it.
+hand icon. Hover a hand to expand its context menu and click an option to run it.
 
 ## v0.1 features
 
-- Hold-to-interact mode with a free mouse cursor and entity dots
+- Hold-to-interact mode with a free mouse cursor and hand icons over entities
 - Context menu per entity with hover highlighting
 - Default ped interactions: **ID Check** (LSPDFR persona + wanted flag), **Hands Up**,
   **Greet**, **Check Pulse** (deceased peds)
@@ -72,4 +72,11 @@ The build stages the DLL at:
 
 ```text
 Install\plugins\LSPDFR\DELIB_Interactions.dll
+```
+
+Icon textures are staged alongside it and must be installed to:
+
+```text
+plugins\LSPDFR\DELIB_Interactions\hand.png
+plugins\LSPDFR\DELIB_Interactions\hand_active.png
 ```

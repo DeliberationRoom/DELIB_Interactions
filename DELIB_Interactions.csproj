@@ -24,7 +24,11 @@
   </ItemGroup>
 
   <Target Name="StageInstallFiles" AfterTargets="Build">
-    <MakeDir Directories="$(MSBuildProjectDirectory)\Install\plugins\LSPDFR" />
+    <ItemGroup>
+      <ResourceIcons Include="$(MSBuildProjectDirectory)\Resources\*.png" />
+    </ItemGroup>
+    <MakeDir Directories="$(MSBuildProjectDirectory)\Install\plugins\LSPDFR\DELIB_Interactions" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildProjectDirectory)\Install\plugins\LSPDFR" />
+    <Copy SourceFiles="@(ResourceIcons)" DestinationFolder="$(MSBuildProjectDirectory)\Install\plugins\LSPDFR\DELIB_Interactions" />
   </Target>
 </Project>
