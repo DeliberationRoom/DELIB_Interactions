@@ -84,7 +84,16 @@ namespace DELIB_Interactions
                         scanned = false;
                         lock (Sync) { _snapshot = new List<InteractionDot>(); }
                     }
-                    GameFiber.Sleep(50);
+                    if (Config.DisableReplayRecording)
+                    {
+                        // Needs to run every frame to keep the controls suppressed.
+                        DisableReplayControls();
+                        GameFiber.Yield();
+                    }
+                    else
+                    {
+                        GameFiber.Sleep(50);
+                    }
                     continue;
                 }
 
@@ -115,6 +124,18 @@ namespace DELIB_Interactions
                 }
                 GameFiber.Yield();
             }
+        }
+
+        private static void DisableReplayControls()
+        {
+            try
+            {
+                // INPUT_REPLAY_START_STOP_RECORDING, _SECONDARY and INPUT_SAVE_REPLAY_CLIP.
+                NativeFunction.Natives.DISABLE_CONTROL_ACTION(0, 289, true);
+                NativeFunction.Natives.DISABLE_CONTROL_ACTION(0, 290, true);
+                NativeFunction.Natives.DISABLE_CONTROL_ACTION(0, 337, true);
+            }
+            catch { }
         }
 
         private static void SuppressControls()

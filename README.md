@@ -29,9 +29,10 @@ hand icon. Hover a hand to expand its context menu and click an option to run it
 
 ```ini
 [General]
-InteractionKey=LMenu        ; System.Windows.Forms.Keys name, LMenu = Left Alt
-Range=10                    ; entity scan/display range in meters (2-30)
-InteractionDistanceFeet=5   ; max distance to interact, in feet (2-50)
+InteractionKey=LMenu          ; System.Windows.Forms.Keys name, LMenu = Left Alt
+Range=10                      ; entity scan/display range in meters (2-30)
+InteractionDistanceFeet=5     ; max distance to interact, in feet (2-50)
+DisableReplayRecording=false  ; true = suppress GTA Action Replay/clip recording entirely
 ```
 
 Entities inside `Range` but beyond `InteractionDistanceFeet` show a small faded

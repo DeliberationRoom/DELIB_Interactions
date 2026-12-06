@@ -12,6 +12,7 @@ namespace DELIB_Interactions
         internal static Keys InteractionKey = Keys.LMenu;
         internal static float Range = 10f;
         internal static float InteractionDistance = 1.524f; // meters (5 feet default)
+        internal static bool DisableReplayRecording = false;
 
         internal static void Load()
         {
@@ -34,6 +35,11 @@ namespace DELIB_Interactions
                 float feet;
                 if (float.TryParse(ini.ReadString("General", "InteractionDistanceFeet", "5"), NumberStyles.Float, CultureInfo.InvariantCulture, out feet))
                     InteractionDistance = Math.Max(2f, Math.Min(50f, feet)) * 0.3048f;
+
+                if (!ini.DoesKeyExist("General", "DisableReplayRecording")) ini.Write("General", "DisableReplayRecording", "false");
+                bool disableReplay;
+                if (bool.TryParse(ini.ReadString("General", "DisableReplayRecording", "false"), out disableReplay))
+                    DisableReplayRecording = disableReplay;
             }
             catch (Exception ex)
             {
