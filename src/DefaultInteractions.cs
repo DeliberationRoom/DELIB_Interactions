@@ -14,8 +14,13 @@ namespace DELIB_Interactions
             InteractionApi.RegisterPedInteraction("Search", IsAlive, Search);
             InteractionApi.RegisterPedInteraction("Grab", CanGrab, Grab);
             InteractionApi.RegisterPedInteraction("Release", IsGrabbed, ReleaseGrab);
-            InteractionApi.RegisterVehicleInteraction("Toggle Trunk", null, delegate(Vehicle v) { ToggleDoor(v, 5); });
-            InteractionApi.RegisterVehicleInteraction("Toggle Hood", null, delegate(Vehicle v) { ToggleDoor(v, 4); });
+            InteractionApi.RegisterVehicleInteraction("Toggle Trunk", NotOccupiedByPlayer, delegate(Vehicle v) { ToggleDoor(v, 5); });
+            InteractionApi.RegisterVehicleInteraction("Toggle Hood", NotOccupiedByPlayer, delegate(Vehicle v) { ToggleDoor(v, 4); });
+        }
+
+        private static bool NotOccupiedByPlayer(Vehicle vehicle)
+        {
+            return vehicle.Exists() && Game.LocalPlayer.Character.CurrentVehicle != vehicle;
         }
 
         private static bool IsAlive(Ped ped) { return ped.Exists() && ped.IsAlive; }

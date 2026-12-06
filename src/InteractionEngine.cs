@@ -163,13 +163,11 @@ namespace DELIB_Interactions
         private static void Scan(Ped player, List<Candidate> candidates)
         {
             candidates.Clear();
-            Vehicle playerVehicle = player.CurrentVehicle;
             foreach (Entity entity in World.GetEntities(player.Position, Config.Range,
                 GetEntitiesFlags.ConsiderAllPeds | GetEntitiesFlags.ConsiderAllVehicles))
             {
                 if (entity == null || !entity.Exists()) continue;
                 if (entity == player) continue;
-                if (playerVehicle != null && entity == playerVehicle) continue;
 
                 List<InteractionOption> options = null;
                 Ped ped = entity as Ped;
@@ -225,7 +223,9 @@ namespace DELIB_Interactions
                     continue;
                 var labels = new string[candidate.Options.Count];
                 for (int i = 0; i < labels.Length; i++) labels[i] = candidate.Options[i].Label;
-                bool inRange = candidate.Entity.Position.DistanceTo(player.Position) <= Config.InteractionDistance;
+                // The vehicle the player occupies is always within reach.
+                bool inRange = candidate.Entity == player.CurrentVehicle ||
+                    candidate.Entity.Position.DistanceTo(player.Position) <= Config.InteractionDistance;
                 dots.Add(new InteractionDot { Screen = screen, Options = labels, InRange = inRange });
                 dotCandidates.Add(candidate);
             }
