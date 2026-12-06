@@ -20,6 +20,7 @@ namespace DELIB_Interactions
         private const float FocusRadius = 48f;
         private const float RowHeight = 28f;
         private const float PanelOffsetX = 18f;
+        private const ulong SetMouseCursorActiveThisFrameHash = 0xAAE7CE1D63167423;
 
         private static readonly object Sync = new object();
         private static bool _running;
@@ -29,7 +30,6 @@ namespace DELIB_Interactions
         private static PointF _cursor;
         private static PointF _cursorSnapshot;
         private static bool _wasMouseDown;
-        private static Point _osCenter;
         private static Entity _focusedEntity;
         private static Texture _handIcon;
         private static Texture _handIconActive;
@@ -113,7 +113,6 @@ namespace DELIB_Interactions
                     _cursor = new PointF(startRes.Width / 2f, startRes.Height / 2f);
                     // Swallow any button already held when interaction mode opens.
                     _wasMouseDown = true;
-                    RecenterOsCursor();
                 }
                 _active = true;
                 SuppressControls();
@@ -149,21 +148,11 @@ namespace DELIB_Interactions
             catch { }
         }
 
-        private static void RecenterOsCursor()
-        {
-            try
-            {
-                Rectangle bounds = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
-                _osCenter = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
-                System.Windows.Forms.Cursor.Position = _osCenter;
-            }
-            catch { }
-        }
-
         private static void SuppressControls()
         {
             try
             {
+                NativeFunction.CallByHash<int>(SetMouseCursorActiveThisFrameHash);
                 // Look, attack/aim, melee, weapon-select, character wheel and
                 // replay-recording controls stay disabled while interacting.
                 int[] controls = { 1, 2, 14, 15, 16, 17, 19, 24, 25, 140, 141, 142, 257, 288, 289, 337 };
@@ -220,13 +209,12 @@ namespace DELIB_Interactions
             float tanY = (float)Math.Tan(fov * Math.PI / 360d);
             float tanX = tanY * res.Width / (float)res.Height;
 
-            // Raw OS cursor deltas with per-frame recentering: 1:1 mouse movement
-            // and immune to the game's cursor confinement (which pins the Y axis).
+            // The game's own cursor input: proven to track correctly. The dot overlay
+            // is drawn at the same position, above the option panels.
             MouseState mouse = Game.GetMouseState();
-            Point osCursor = System.Windows.Forms.Cursor.Position;
-            _cursor.X = Math.Max(0f, Math.Min(res.Width, _cursor.X + (osCursor.X - _osCenter.X)));
-            _cursor.Y = Math.Max(0f, Math.Min(res.Height, _cursor.Y + (osCursor.Y - _osCenter.Y)));
-            RecenterOsCursor();
+            float cursorX = NativeFunction.Natives.GET_CONTROL_NORMAL<float>(0, 239) * res.Width;
+            float cursorY = NativeFunction.Natives.GET_CONTROL_NORMAL<float>(0, 240) * res.Height;
+            _cursor = new PointF(cursorX, cursorY);
             PointF cursor = _cursor;
 
             var dots = new List<InteractionDot>();
