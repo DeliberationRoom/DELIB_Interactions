@@ -11,6 +11,7 @@ namespace DELIB_Interactions
 
         internal static Keys InteractionKey = Keys.LMenu;
         internal static float Range = 10f;
+        internal static float InteractionDistance = 1.524f; // meters (5 feet default)
 
         internal static void Load()
         {
@@ -28,6 +29,11 @@ namespace DELIB_Interactions
                 float range;
                 if (float.TryParse(ini.ReadString("General", "Range", "10"), NumberStyles.Float, CultureInfo.InvariantCulture, out range))
                     Range = Math.Max(2f, Math.Min(30f, range));
+
+                if (!ini.DoesKeyExist("General", "InteractionDistanceFeet")) ini.Write("General", "InteractionDistanceFeet", "5");
+                float feet;
+                if (float.TryParse(ini.ReadString("General", "InteractionDistanceFeet", "5"), NumberStyles.Float, CultureInfo.InvariantCulture, out feet))
+                    InteractionDistance = Math.Max(2f, Math.Min(50f, feet)) * 0.3048f;
             }
             catch (Exception ex)
             {

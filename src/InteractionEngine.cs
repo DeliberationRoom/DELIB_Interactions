@@ -10,6 +10,7 @@ namespace DELIB_Interactions
     {
         internal PointF Screen;
         internal bool Focused;
+        internal bool InRange;
         internal string[] Options;
         internal int HoveredOption = -1;
     }
@@ -29,11 +30,13 @@ namespace DELIB_Interactions
         private static Entity _focusedEntity;
         private static Texture _handIcon;
         private static Texture _handIconActive;
+        private static Texture _handIconFar;
 
         internal static void Start()
         {
             _handIcon = LoadTexture(@"plugins\LSPDFR\DELIB_Interactions\hand.png");
             _handIconActive = LoadTexture(@"plugins\LSPDFR\DELIB_Interactions\hand_active.png");
+            _handIconFar = LoadTexture(@"plugins\LSPDFR\DELIB_Interactions\hand_far.png");
             _running = true;
             Game.RawFrameRender += Render;
             _fiber = GameFiber.StartNew(UpdateLoop, "DELIB_Interactions engine");
@@ -104,7 +107,7 @@ namespace DELIB_Interactions
 
                 try
                 {
-                    UpdateFrame(candidates);
+                    UpdateFrame(player, candidates);
                 }
                 catch (Exception ex)
                 {
@@ -158,7 +161,7 @@ namespace DELIB_Interactions
             }
         }
 
-        private static void UpdateFrame(List<Candidate> candidates)
+        private static void UpdateFrame(Ped player, List<Candidate> candidates)
         {
             Size res = Game.Resolution;
             Vector3 camPos = NativeFunction.Natives.GET_FINAL_RENDERED_CAM_COORD<Vector3>();
@@ -191,16 +194,18 @@ namespace DELIB_Interactions
                     continue;
                 var labels = new string[candidate.Options.Count];
                 for (int i = 0; i < labels.Length; i++) labels[i] = candidate.Options[i].Label;
-                dots.Add(new InteractionDot { Screen = screen, Options = labels });
+                bool inRange = candidate.Entity.Position.DistanceTo(player.Position) <= Config.InteractionDistance;
+                dots.Add(new InteractionDot { Screen = screen, Options = labels, InRange = inRange });
                 dotCandidates.Add(candidate);
             }
 
-            // Focus the dot closest to the cursor; keep the current focus while the
-            // cursor travels across its option panel.
+            // Focus the in-range dot closest to the cursor; keep the current focus
+            // while the cursor travels across its option panel.
             int focusIndex = -1;
             float best = FocusRadius;
             for (int i = 0; i < dots.Count; i++)
             {
+                if (!dots[i].InRange) continue;
                 float dx = dots[i].Screen.X - cursor.X;
                 float dy = dots[i].Screen.Y - cursor.Y;
                 float dist = (float)Math.Sqrt(dx * dx + dy * dy);
@@ -212,7 +217,8 @@ namespace DELIB_Interactions
                 {
                     if (dotCandidates[i].Entity == _focusedEntity)
                     {
-                        if (GetPanelBounds(dots[i].Screen, dots[i].Options).Contains(cursor)) focusIndex = i;
+                        if (dots[i].InRange &&
+                            GetPanelBounds(dots[i].Screen, dots[i].Options).Contains(cursor)) focusIndex = i;
                         break;
                     }
                 }
@@ -306,6 +312,17 @@ namespace DELIB_Interactions
 
                 foreach (InteractionDot dot in dots)
                 {
+                    if (!dot.InRange)
+                    {
+                        // Visible but out of reach: small faded hand.
+                        if (_handIconFar != null)
+                            g.DrawTexture(_handIconFar, new RectangleF(dot.Screen.X - 10f, dot.Screen.Y - 10f, 20f, 20f));
+                        else
+                            g.DrawRectangle(new RectangleF(dot.Screen.X - 3f, dot.Screen.Y - 3f, 6f, 6f),
+                                Color.FromArgb(110, 255, 255, 255));
+                        continue;
+                    }
+
                     if (!dot.Focused)
                     {
                         if (_handIcon != null)

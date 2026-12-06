@@ -29,9 +29,13 @@ hand icon. Hover a hand to expand its context menu and click an option to run it
 
 ```ini
 [General]
-InteractionKey=LMenu   ; System.Windows.Forms.Keys name, LMenu = Left Alt
-Range=10               ; entity scan range in meters (2-30)
+InteractionKey=LMenu        ; System.Windows.Forms.Keys name, LMenu = Left Alt
+Range=10                    ; entity scan/display range in meters (2-30)
+InteractionDistanceFeet=5   ; max distance to interact, in feet (2-50)
 ```
+
+Entities inside `Range` but beyond `InteractionDistanceFeet` show a small faded
+hand and cannot be clicked until the player moves closer.
 
 ## API for plugin developers
 
@@ -79,4 +83,5 @@ Icon textures are staged alongside it and must be installed to:
 ```text
 plugins\LSPDFR\DELIB_Interactions\hand.png
 plugins\LSPDFR\DELIB_Interactions\hand_active.png
+plugins\LSPDFR\DELIB_Interactions\hand_far.png
 ```
