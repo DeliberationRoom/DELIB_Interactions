@@ -13,8 +13,7 @@ dot. Hover a dot to expand its context menu and click an option to run it.
 - Context menu per entity with hover highlighting
 - Default ped interactions: **ID Check** (LSPDFR persona + wanted flag), **Hands Up**,
   **Greet**, **Check Pulse** (deceased peds)
-- Default vehicle interactions: **Plate Check** (registered owner), **Toggle Trunk**,
-  **Toggle Hood**, **Lock / Unlock**
+- Default vehicle interactions: **Toggle Trunk**, **Toggle Hood**
 - Public `InteractionApi` so other plugins can register their own options
 - Configurable key and scan range via `DELIB_Interactions.ini`
 

@@ -16,10 +16,8 @@ namespace DELIB_Interactions
             InteractionApi.RegisterPedInteraction("Hands Up", IsAlive, HandsUp);
             InteractionApi.RegisterPedInteraction("Greet", IsAlive, Greet);
             InteractionApi.RegisterPedInteraction("Check Pulse", IsDead, CheckPulse);
-            InteractionApi.RegisterVehicleInteraction("Plate Check", null, PlateCheck);
             InteractionApi.RegisterVehicleInteraction("Toggle Trunk", null, delegate(Vehicle v) { ToggleDoor(v, 5); });
             InteractionApi.RegisterVehicleInteraction("Toggle Hood", null, delegate(Vehicle v) { ToggleDoor(v, 4); });
-            InteractionApi.RegisterVehicleInteraction("Lock / Unlock", null, ToggleLock);
         }
 
         private static bool IsAlive(Ped ped) { return ped.Exists() && ped.IsAlive; }
@@ -66,16 +64,6 @@ namespace DELIB_Interactions
             Game.DisplayNotification("~r~No pulse.~w~ Subject is deceased.");
         }
 
-        private static void PlateCheck(Vehicle vehicle)
-        {
-            if (!vehicle.Exists()) return;
-            string owner = "Unknown";
-            try { owner = Functions.GetVehicleOwnerName(vehicle); }
-            catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] owner lookup failed: " + ex); }
-            Game.DisplayNotification("~b~Plate Check~w~: " + vehicle.LicensePlate +
-                "~n~Registered owner: " + owner);
-        }
-
         private static void ToggleDoor(Vehicle vehicle, int doorIndex)
         {
             if (!vehicle.Exists()) return;
@@ -86,19 +74,6 @@ namespace DELIB_Interactions
                 else NativeFunction.Natives.SET_VEHICLE_DOOR_OPEN(vehicle, doorIndex, false, false);
             }
             catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] toggle door failed: " + ex); }
-        }
-
-        private static void ToggleLock(Vehicle vehicle)
-        {
-            if (!vehicle.Exists()) return;
-            try
-            {
-                int status = NativeFunction.Natives.GET_VEHICLE_DOOR_LOCK_STATUS<int>(vehicle);
-                bool locked = status == 2 || status == 4 || status == 10;
-                NativeFunction.Natives.SET_VEHICLE_DOORS_LOCKED(vehicle, locked ? 1 : 2);
-                Game.DisplayNotification(locked ? "~b~Vehicle unlocked." : "~b~Vehicle locked.");
-            }
-            catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] toggle lock failed: " + ex); }
         }
     }
 }
