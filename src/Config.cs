@@ -13,6 +13,7 @@ namespace DELIB_Interactions
         internal static float Range = 10f;
         internal static float InteractionDistance = 1.524f; // meters (5 feet default)
         internal static bool DisableReplayRecording = false;
+        internal static float CursorSensitivity = 1f;
 
         internal static void Load()
         {
@@ -40,6 +41,11 @@ namespace DELIB_Interactions
                 bool disableReplay;
                 if (bool.TryParse(ini.ReadString("General", "DisableReplayRecording", "false"), out disableReplay))
                     DisableReplayRecording = disableReplay;
+
+                if (!ini.DoesKeyExist("General", "CursorSensitivity")) ini.Write("General", "CursorSensitivity", "1.0");
+                float sensitivity;
+                if (float.TryParse(ini.ReadString("General", "CursorSensitivity", "1.0"), NumberStyles.Float, CultureInfo.InvariantCulture, out sensitivity))
+                    CursorSensitivity = Math.Max(0.2f, Math.Min(5f, sensitivity));
             }
             catch (Exception ex)
             {

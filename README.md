@@ -11,8 +11,8 @@ hand icon. Hover a hand to expand its context menu and click an option to run it
 
 - Hold-to-interact mode with a free mouse cursor and hand icons over entities
 - Context menu per entity with hover highlighting
-- Default ped interactions: **ID Check** (LSPDFR persona + wanted flag), **Hands Up**,
-  **Greet**, **Check Pulse** (deceased peds)
+- Default ped interactions: **Arrest** (cuff in place), **Search** (pat down),
+  **Grab** / **Release** (hold a ped against the player)
 - Default vehicle interactions: **Toggle Trunk**, **Toggle Hood**
 - Public `InteractionApi` so other plugins can register their own options
 - Configurable key and scan range via `DELIB_Interactions.ini`
@@ -33,6 +33,7 @@ InteractionKey=LMenu          ; System.Windows.Forms.Keys name, LMenu = Left Alt
 Range=10                      ; entity scan/display range in meters (2-30)
 InteractionDistanceFeet=5     ; max distance to interact, in feet (2-50)
 DisableReplayRecording=false  ; true = suppress GTA Action Replay/clip recording entirely
+CursorSensitivity=1.0         ; dot cursor speed multiplier (0.2-5)
 ```
 
 Entities inside `Range` but beyond `InteractionDistanceFeet` show a small faded

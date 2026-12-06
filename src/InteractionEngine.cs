@@ -20,13 +20,14 @@ namespace DELIB_Interactions
         private const float FocusRadius = 48f;
         private const float RowHeight = 28f;
         private const float PanelOffsetX = 18f;
-        private const ulong SetMouseCursorActiveThisFrameHash = 0xAAE7CE1D63167423;
 
         private static readonly object Sync = new object();
         private static bool _running;
         private static GameFiber _fiber;
         private static bool _active;
         private static List<InteractionDot> _snapshot = new List<InteractionDot>();
+        private static PointF _cursor;
+        private static PointF _cursorSnapshot;
         private static Entity _focusedEntity;
         private static Texture _handIcon;
         private static Texture _handIconActive;
@@ -104,6 +105,11 @@ namespace DELIB_Interactions
                     continue;
                 }
 
+                if (!_active)
+                {
+                    Size startRes = Game.Resolution;
+                    _cursor = new PointF(startRes.Width / 2f, startRes.Height / 2f);
+                }
                 _active = true;
                 SuppressControls();
 
@@ -142,7 +148,6 @@ namespace DELIB_Interactions
         {
             try
             {
-                NativeFunction.CallByHash<int>(SetMouseCursorActiveThisFrameHash);
                 // Look, attack/aim, melee, weapon-select, character wheel and
                 // replay-recording controls stay disabled while interacting.
                 int[] controls = { 1, 2, 14, 15, 16, 17, 19, 24, 25, 140, 141, 142, 257, 288, 289, 337 };
@@ -201,9 +206,14 @@ namespace DELIB_Interactions
             float tanY = (float)Math.Tan(fov * Math.PI / 360d);
             float tanX = tanY * res.Width / (float)res.Height;
 
-            float cursorX = NativeFunction.Natives.GET_CONTROL_NORMAL<float>(0, 239) * res.Width;
-            float cursorY = NativeFunction.Natives.GET_CONTROL_NORMAL<float>(0, 240) * res.Height;
-            var cursor = new PointF(cursorX, cursorY);
+            // Move our own virtual cursor using the (disabled) mouse-look deltas, so
+            // the game's cursor sprite is never shown.
+            float moveX = NativeFunction.Natives.GET_DISABLED_CONTROL_NORMAL<float>(0, 1);
+            float moveY = NativeFunction.Natives.GET_DISABLED_CONTROL_NORMAL<float>(0, 2);
+            float speed = 900f * Config.CursorSensitivity;
+            _cursor.X = Math.Max(0f, Math.Min(res.Width, _cursor.X + moveX * speed));
+            _cursor.Y = Math.Max(0f, Math.Min(res.Height, _cursor.Y + moveY * speed));
+            PointF cursor = _cursor;
 
             var dots = new List<InteractionDot>();
             var dotCandidates = new List<Candidate>();
@@ -262,7 +272,8 @@ namespace DELIB_Interactions
                 bool clicked = false;
                 try
                 {
-                    clicked = NativeFunction.Natives.IS_DISABLED_CONTROL_JUST_PRESSED<bool>(0, 237) ||
+                    clicked = NativeFunction.Natives.IS_DISABLED_CONTROL_JUST_PRESSED<bool>(0, 24) ||
+                              NativeFunction.Natives.IS_DISABLED_CONTROL_JUST_PRESSED<bool>(0, 237) ||
                               NativeFunction.Natives.IS_CONTROL_JUST_PRESSED<bool>(0, 237);
                 }
                 catch { }
@@ -281,7 +292,11 @@ namespace DELIB_Interactions
                 }
             }
 
-            lock (Sync) { _snapshot = dots; }
+            lock (Sync)
+            {
+                _snapshot = dots;
+                _cursorSnapshot = cursor;
+            }
         }
 
         private static bool WorldToScreen(Vector3 world, Vector3 camPos, Vector3 right, Vector3 forward,
@@ -324,7 +339,12 @@ namespace DELIB_Interactions
         {
             if (!_active) return;
             List<InteractionDot> dots;
-            lock (Sync) { dots = _snapshot; }
+            PointF cursor;
+            lock (Sync)
+            {
+                dots = _snapshot;
+                cursor = _cursorSnapshot;
+            }
 
             try
             {
@@ -391,6 +411,12 @@ namespace DELIB_Interactions
                 g.DrawText("DELIB Interactions  -  hover a hand, click an option  -  release " +
                     Config.InteractionKey + " to exit", "Arial", 12f,
                     new PointF(hintRect.X + 14f, hintRect.Y + 5f), Color.FromArgb(235, 200, 220, 235));
+
+                // Dot cursor, drawn last so it sits on top of the panels.
+                g.DrawRectangle(new RectangleF(cursor.X - 5f, cursor.Y - 5f, 10f, 10f),
+                    Color.FromArgb(200, 0, 0, 0));
+                g.DrawRectangle(new RectangleF(cursor.X - 3f, cursor.Y - 3f, 6f, 6f),
+                    Color.White);
             }
             catch (Exception ex)
             {
