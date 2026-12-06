@@ -1,0 +1,76 @@
+# DELIB_Interactions
+
+A FiveM-style "third eye" interaction system (ox_target / qtarget) brought to the
+LSPDFR community as a RAGE Plugin Hook plugin.
+
+Hold the interaction key (default **Left Alt**): the mouse cursor is freed, camera
+look is suppressed, and every interactable ped and vehicle nearby gets an on-screen
+dot. Hover a dot to expand its context menu and click an option to run it.
+
+## v0.1 features
+
+- Hold-to-interact mode with a free mouse cursor and entity dots
+- Context menu per entity with hover highlighting
+- Default ped interactions: **ID Check** (LSPDFR persona + wanted flag), **Hands Up**,
+  **Greet**, **Check Pulse** (deceased peds)
+- Default vehicle interactions: **Plate Check** (registered owner), **Toggle Trunk**,
+  **Toggle Hood**, **Lock / Unlock**
+- Public `InteractionApi` so other plugins can register their own options
+- Configurable key and scan range via `DELIB_Interactions.ini`
+
+## Requirements
+
+- RAGE Plugin Hook
+- LSPDFR
+- .NET Framework 4.8 runtime
+
+## Configuration
+
+`plugins\LSPDFR\DELIB_Interactions.ini` (created on first load):
+
+```ini
+[General]
+InteractionKey=LMenu   ; System.Windows.Forms.Keys name, LMenu = Left Alt
+Range=10               ; entity scan range in meters (2-30)
+```
+
+## API for plugin developers
+
+Reference `DELIB_Interactions.dll` and register options at load time:
+
+```csharp
+using DELIB_Interactions;
+
+// Appears on every living ped
+Guid id = InteractionApi.RegisterPedInteraction(
+    "Search Ped",
+    ped => ped.IsAlive,
+    ped => Game.DisplayNotification("Searching " + ped.Handle));
+
+// Appears on every vehicle
+InteractionApi.RegisterVehicleInteraction(
+    "K9 Drug Search",
+    null,
+    vehicle => { /* ... */ });
+
+// Later
+InteractionApi.Unregister(id);
+```
+
+Callbacks run on their own `GameFiber`, so long-running logic is safe.
+
+## RPH console commands
+
+- `DELIB_Interactions_Status` - prints the configured key and range
+
+## Build
+
+```powershell
+dotnet build -c Release
+```
+
+The build stages the DLL at:
+
+```text
+Install\plugins\LSPDFR\DELIB_Interactions.dll
+```
