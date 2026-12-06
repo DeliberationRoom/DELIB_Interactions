@@ -28,6 +28,7 @@ namespace DELIB_Interactions
         private static List<InteractionDot> _snapshot = new List<InteractionDot>();
         private static PointF _cursor;
         private static PointF _cursorSnapshot;
+        private static bool _wasMouseDown;
         private static Entity _focusedEntity;
         private static Texture _handIcon;
         private static Texture _handIconActive;
@@ -107,8 +108,8 @@ namespace DELIB_Interactions
 
                 if (!_active)
                 {
-                    Size startRes = Game.Resolution;
-                    _cursor = new PointF(startRes.Width / 2f, startRes.Height / 2f);
+                    // Swallow any button already held when interaction mode opens.
+                    _wasMouseDown = true;
                 }
                 _active = true;
                 SuppressControls();
@@ -204,13 +205,11 @@ namespace DELIB_Interactions
             float tanY = (float)Math.Tan(fov * Math.PI / 360d);
             float tanX = tanY * res.Width / (float)res.Height;
 
-            // Move our own virtual cursor using the (disabled) mouse-look deltas, so
-            // the game's cursor sprite is never shown.
-            float moveX = NativeFunction.Natives.GET_DISABLED_CONTROL_NORMAL<float>(0, 1);
-            float moveY = NativeFunction.Natives.GET_DISABLED_CONTROL_NORMAL<float>(0, 2);
-            float speed = 900f * Config.CursorSensitivity;
-            _cursor.X = Math.Max(0f, Math.Min(res.Width, _cursor.X + moveX * speed));
-            _cursor.Y = Math.Max(0f, Math.Min(res.Height, _cursor.Y + moveY * speed));
+            // Absolute mouse position - no sensitivity scaling involved.
+            MouseState mouse = Game.GetMouseState();
+            _cursor = new PointF(
+                Math.Max(0f, Math.Min(res.Width, mouse.X)),
+                Math.Max(0f, Math.Min(res.Height, mouse.Y)));
             PointF cursor = _cursor;
 
             var dots = new List<InteractionDot>();
@@ -269,14 +268,7 @@ namespace DELIB_Interactions
                     }
                 }
 
-                bool clicked = false;
-                try
-                {
-                    clicked = NativeFunction.Natives.IS_DISABLED_CONTROL_JUST_PRESSED<bool>(0, 24) ||
-                              NativeFunction.Natives.IS_DISABLED_CONTROL_JUST_PRESSED<bool>(0, 237) ||
-                              NativeFunction.Natives.IS_CONTROL_JUST_PRESSED<bool>(0, 237);
-                }
-                catch { }
+                bool clicked = mouse.IsLeftButtonDown && !_wasMouseDown;
 
                 if (clicked && focused.HoveredOption >= 0)
                 {
@@ -291,6 +283,8 @@ namespace DELIB_Interactions
                     }, "DELIB_Interactions action");
                 }
             }
+
+            _wasMouseDown = mouse.IsLeftButtonDown;
 
             lock (Sync)
             {

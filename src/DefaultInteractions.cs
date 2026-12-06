@@ -23,7 +23,7 @@ namespace DELIB_Interactions
             return vehicle.Exists() && Game.LocalPlayer.Character.CurrentVehicle != vehicle;
         }
 
-        private static bool IsAlive(Ped ped) { return ped.Exists() && ped.IsAlive; }
+        private static bool IsAlive(Ped ped) { return ped.Exists() && ped.IsAlive && ped.IsHuman; }
         private static bool IsGrabbed(Ped ped) { return _grabbedPed != null && _grabbedPed.Exists() && ped == _grabbedPed; }
         private static bool CanGrab(Ped ped) { return IsAlive(ped) && !IsGrabbed(ped); }
 

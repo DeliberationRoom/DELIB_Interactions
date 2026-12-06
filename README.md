@@ -33,7 +33,6 @@ InteractionKey=LMenu          ; System.Windows.Forms.Keys name, LMenu = Left Alt
 Range=10                      ; entity scan/display range in meters (2-30)
 InteractionDistanceFeet=5     ; max distance to interact, in feet (2-50)
 DisableReplayRecording=false  ; true = suppress GTA Action Replay/clip recording entirely
-CursorSensitivity=1.0         ; dot cursor speed multiplier (0.2-5)
 ```
 
 Entities inside `Range` but beyond `InteractionDistanceFeet` show a small faded
