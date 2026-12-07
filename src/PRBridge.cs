@@ -81,7 +81,7 @@ namespace DELIB_Interactions
             catch (Exception ex) { Log("GetPedSearchItems", ex); return null; }
         }
 
-        /// <summary>True if PR (or LSPDFR) is escorting/grabbing the ped.</summary>
+        /// <summary>True if PR (or LSPDFR) is escorting/grabbing the ped. PedAPI has IsPedGrabbed only — no public StartGrab/Escort.</summary>
         internal static bool IsPedGrabbed(Ped ped)
         {
             if (ped == null || !ped.Exists()) return false;

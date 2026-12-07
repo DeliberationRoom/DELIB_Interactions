@@ -79,8 +79,8 @@ namespace DELIB_Interactions
             try
             {
                 Ped held = _grabbedPed;
-                _grabbedPed = null;
-                if (held != null && held.Exists()) NativeFunction.Natives.DETACH_ENTITY(held, true, true);
+                if (held != null) ReleaseGrab(held);
+                else _grabbedPed = null;
             }
             catch { }
             lock (ActionLock) { _actionBusy = false; }
@@ -379,29 +379,113 @@ namespace DELIB_Interactions
                 EndAction();
             }
         }
+        // Verified escort poses (GTA Explorer / GtaHash / FiveForge). arrested_spin_* is a one-shot turn, not a hold.
+        private const string CuffWalkDict = "anim@move_m@prisoner_cuffed";
+        private const string CuffWalkClip = "idle";
+        private const string CuffIdleDict = "mp_arresting";
+        private const string CuffIdleClip = "idle";
+        private static string _grabAnimDict;
+        private static string _grabAnimClip;
+
         private static void Grab(Ped ped)
         {
             if (!ped.Exists() || ped.IsDead) return;
             try
             {
+                // PedAPI exposes IsPedGrabbed only — no public StartGrab/Escort — so we attach ourselves.
+                if (PRBridge.IsPedGrabbed(ped) && !IsGrabbed(ped))
+                {
+                    Game.DisplayNotification("~y~DELIB Interactions~w~: Policing Redefined is already escorting this person.");
+                    return;
+                }
                 if (_grabbedPed != null && _grabbedPed.Exists()) ReleaseGrab(_grabbedPed);
                 Ped player = Game.LocalPlayer.Character;
+                if (player == null || !player.Exists()) return;
                 if (ped.Tasks != null) ped.Tasks.ClearImmediately();
-                int bone = NativeFunction.Natives.GET_PED_BONE_INDEX<int>(player, 11816); // SKEL_Pelvis
-                NativeFunction.Natives.ATTACH_ENTITY_TO_ENTITY(ped, player, bone,
-                    0.45f, 0.4f, 0f, 0f, 0f, 0f, false, false, false, false, 2, true);
+                try { NativeFunction.Natives.CLEAR_PED_TASKS_IMMEDIATELY(ped); } catch { }
+                try { NativeFunction.Natives.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true); } catch { }
+
+                // Attach to the player's root (bone 0), not SKEL_Pelvis (11816). The pelvis bone's local
+                // axes are not upright, so rotation 0,0,0 there laid the ped horizontal at the waist.
+                // Entity space: X = right, Y = forward, Z = up. 0.35/0.4/0 is side-by-side at the right arm.
+                NativeFunction.Natives.ATTACH_ENTITY_TO_ENTITY(ped, player, 0,
+                    0.35f, 0.4f, 0f, 0f, 0f, 0f, false, false, false, true, 2, true);
+
                 _grabbedPed = ped;
-                Game.DisplayNotification("~b~DELIB Interactions~w~: holding the ped. Use Release to let go.");
+                Ped held = ped;
+                GameFiber.StartNew(delegate { StartGrabAnim(held); }, "DELIB_Interactions grab anim");
+                Game.DisplayNotification("~b~DELIB Interactions~w~: escorting. Use Release to let go.");
             }
             catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] grab failed: " + ex); }
+        }
+
+        private static void StartGrabAnim(Ped ped)
+        {
+            try
+            {
+                if (ped == null || !ped.Exists() || _grabbedPed != ped) return;
+                _grabAnimDict = CuffWalkDict;
+                _grabAnimClip = CuffWalkClip;
+                if (!PlayGrabAnim(ped, _grabAnimDict, _grabAnimClip))
+                {
+                    _grabAnimDict = CuffIdleDict;
+                    _grabAnimClip = CuffIdleClip;
+                    if (!PlayGrabAnim(ped, _grabAnimDict, _grabAnimClip))
+                        Game.LogTrivial("[DELIB_Interactions] grab: both escort dicts failed to load.");
+                }
+                if (ped.Exists() && _grabbedPed == ped)
+                    Game.LogTrivial("[DELIB_Interactions] grab: attach root offset 0.35,0.4,0 rot 0,0,0 anim="
+                        + _grabAnimDict + "/" + _grabAnimClip);
+            }
+            catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] grab anim failed: " + ex.Message); }
+        }
+
+        private static bool PlayGrabAnim(Ped ped, string dict, string clip)
+        {
+            if (ped == null || !ped.Exists() || !LoadAnimDict(dict)) return false;
+            try
+            {
+                NativeFunction.Natives.TASK_PLAY_ANIM(ped, dict, clip, 8f, -8f, -1, 1, 0f, false, false, false);
+                NativeFunction.Natives.SET_PED_KEEP_TASK(ped, true);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static bool LoadAnimDict(string dict)
+        {
+            try
+            {
+                NativeFunction.Natives.REQUEST_ANIM_DICT(dict);
+                uint deadline = Game.GameTime + 1500;
+                while (!NativeFunction.Natives.HAS_ANIM_DICT_LOADED<bool>(dict) && Game.GameTime < deadline)
+                    GameFiber.Yield();
+                return NativeFunction.Natives.HAS_ANIM_DICT_LOADED<bool>(dict);
+            }
+            catch { return false; }
         }
 
         private static void ReleaseGrab(Ped ped)
         {
             try
             {
-                if (ped != null && ped.Exists()) NativeFunction.Natives.DETACH_ENTITY(ped, true, true);
+                if (ped != null && ped.Exists())
+                {
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(_grabAnimDict))
+                            NativeFunction.Natives.STOP_ANIM_TASK(ped, _grabAnimDict, _grabAnimClip, 2f);
+                    }
+                    catch { }
+                    try { NativeFunction.Natives.CLEAR_PED_TASKS(ped); } catch { }
+                    try { NativeFunction.Natives.SET_PED_KEEP_TASK(ped, false); } catch { }
+                    try { NativeFunction.Natives.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, false); } catch { }
+                    NativeFunction.Natives.DETACH_ENTITY(ped, true, true);
+                }
                 if (_grabbedPed == ped) _grabbedPed = null;
+                _grabAnimDict = null;
+                _grabAnimClip = null;
+                Game.LogTrivial("[DELIB_Interactions] grab released.");
             }
             catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] release failed: " + ex); }
         }
