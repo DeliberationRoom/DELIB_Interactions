@@ -102,6 +102,60 @@ namespace DELIB_Interactions
             catch (Exception ex) { Log("Uncuff", ex); return false; }
         }
 
+        /// <summary>
+        /// PR's animated arrest (internal StoppedPed.Arrest(officer, frontCuffs): suspect turns away,
+        /// officer cuffing anim, rear-cuff anim and cuffs prop). PR's public SetPedAsArrested skips the
+        /// animation. Internal API: may break on a PR update; callers fall back to their own anim.
+        /// </summary>
+        internal static bool ArrestAnimated(Ped ped, Ped officer)
+        {
+            if (!IsLoaded() || ped == null || !ped.Exists()) return false;
+            try { return PrArrestAnimated(ped, officer); }
+            catch (Exception ex) { Log("ArrestAnimated", ex); return false; }
+        }
+
+        internal static bool IsPedGettingArrested(Ped ped)
+        {
+            if (ped == null || !ped.Exists()) return false;
+            try { if (Functions.IsPedGettingArrested(ped) || Functions.IsPedBeingCuffed(ped)) return true; } catch { }
+            if (!IsLoaded()) return false;
+            try { return PrIsPedGettingArrested(ped); }
+            catch { return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool PrArrestAnimated(Ped ped, Ped officer)
+        {
+            const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            var asm = typeof(PolicingRedefined.API.PedAPI).Assembly;
+            var controller = asm.GetType("PolicingRedefined.Interaction.Modules.PedStop.PedStopController", false);
+            if (controller == null) return false;
+            object stopped = null;
+            var asStopped = controller.GetMethod("AsStoppedPed", Any | System.Reflection.BindingFlags.Static, null, new[] { typeof(Ped) }, null);
+            if (asStopped != null) stopped = asStopped.Invoke(null, new object[] { ped });
+            if (stopped == null)
+            {
+                var stop = controller.GetMethod("StopPed", Any | System.Reflection.BindingFlags.Static, null, new[] { typeof(Ped), typeof(bool) }, null);
+                if (stop != null) stopped = stop.Invoke(null, new object[] { ped, false });
+            }
+            if (stopped == null) return false;
+            var arrest = stopped.GetType().GetMethod("Arrest", Any | System.Reflection.BindingFlags.Instance, null, new[] { typeof(Ped), typeof(bool) }, null);
+            if (arrest == null) return false;
+            arrest.Invoke(stopped, new object[] { officer, false });
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool PrIsPedGettingArrested(Ped ped)
+        {
+            var asm = typeof(PolicingRedefined.API.PedAPI).Assembly;
+            var controller = asm.GetType("PolicingRedefined.Interaction.Modules.PedStop.PedStopController", false);
+            var m = controller == null ? null : controller.GetMethod("IsPedGettingArrested",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static,
+                null, new[] { typeof(Ped) }, null);
+            return m != null && (bool)m.Invoke(null, new object[] { ped });
+        }
+
         /// <summary>PR's vehicle search contents, or null if PR could not be queried.</summary>
         internal static List<FoundItem> GetVehicleSearchItems(Vehicle vehicle)
         {

@@ -24,6 +24,52 @@ namespace DELIB_Interactions
             InteractionApi.RegisterVehicleInteraction("Toggle Hood", delegate(Vehicle v) { return HasDoor(v, 4, "bonnet"); }, delegate(Vehicle v) { ToggleDoor(v, 4); });
             InteractionApi.RegisterVehicleInteraction("Search Vehicle", CanSearchVehicle, SearchVehicle);
             InteractionApi.RegisterVehicleInteraction("K9 Sniff", delegate(Vehicle v) { return K9Bridge.CanSniff(v); }, K9SniffVehicle);
+
+            // K9 vehicle + stay/follow (DELIB_K9 v2). On your own vehicle and on the dog itself.
+            InteractionApi.RegisterVehicleInteraction("K9: Load into Vehicle", CanK9LoadIntoVehicle, delegate(Vehicle v) { K9Load(v); });
+            InteractionApi.RegisterVehicleInteraction("K9: Exit Vehicle", delegate(Vehicle v) { return v.Exists() && K9Bridge.PartnerVehicle() == v; }, delegate(Vehicle v) { K9Exit(); });
+            InteractionApi.RegisterPedInteraction("K9: Stay", delegate(Ped p) { return K9Bridge.IsPartner(p) && !K9Bridge.IsInVehicle() && !K9Bridge.IsStaying(); }, delegate(Ped p) { K9Toggle(); });
+            InteractionApi.RegisterPedInteraction("K9: Follow", delegate(Ped p) { return K9Bridge.IsPartner(p) && !K9Bridge.IsInVehicle() && K9Bridge.IsStaying(); }, delegate(Ped p) { K9Toggle(); });
+            InteractionApi.RegisterPedInteraction("K9: Load into Vehicle", delegate(Ped p) { return K9Bridge.IsPartner(p) && K9Bridge.CanLoadInto(PlayersVehicle()); }, delegate(Ped p) { K9Load(PlayersVehicle()); });
+            InteractionApi.RegisterPedInteraction("K9: Exit Vehicle", delegate(Ped p) { return K9Bridge.IsPartner(p) && K9Bridge.IsInVehicle(); }, delegate(Ped p) { K9Exit(); });
+        }
+
+        /// <summary>The player's current vehicle, or the last one they drove.</summary>
+        private static Vehicle PlayersVehicle()
+        {
+            try
+            {
+                Ped player = Game.LocalPlayer.Character;
+                if (player == null || !player.Exists()) return null;
+                Vehicle v = player.CurrentVehicle;
+                if (v == null || !v.Exists()) v = player.LastVehicle;
+                return v != null && v.Exists() ? v : null;
+            }
+            catch { return null; }
+        }
+
+        private static bool CanK9LoadIntoVehicle(Vehicle v)
+        {
+            Vehicle mine = PlayersVehicle();
+            return mine != null && v == mine && K9Bridge.CanLoadInto(v);
+        }
+
+        private const string K9Missing = "~y~DELIB Interactions~w~: needs an up-to-date ~b~DELIB_K9~w~ with a deployed dog.";
+
+        private static void K9Load(Vehicle v)
+        {
+            if (v == null) { Game.DisplayNotification("~y~DELIB Interactions~w~: no vehicle of yours nearby."); return; }
+            if (K9Bridge.LoadInto(v) == null) Game.DisplayNotification(K9Missing);
+        }
+
+        private static void K9Exit()
+        {
+            if (K9Bridge.ExitVehicle() == null) Game.DisplayNotification(K9Missing);
+        }
+
+        private static void K9Toggle()
+        {
+            if (K9Bridge.ToggleStayFollow() == null) Game.DisplayNotification(K9Missing);
         }
 
         /// <summary>Called on unload: let go of anyone we are still holding.</summary>
@@ -132,9 +178,25 @@ namespace DELIB_Interactions
             return true;
         }
 
+        // ---------------- Animations used by Arrest / Search ----------------
+        // Dicts/clips are the ones Policing Redefined itself uses, so they exist in the game files.
+        private const string CuffDict = "mp_arresting";          // a_uncuff = officer cuffing motion, idle = hands behind back
+        private const string HandsUpDict = "busted";             // idle_a = hands up (PR's pat-down suspect pose)
+        private const string FriskDict = "anim@gangops@facility@servers@bodysearch@"; // player_search = frisk
+        private const string CarSearchDict = "missexile3";       // ex03_dingy_search_case_base_michael = lean in and rummage
+        private const string CarSearchClip = "ex03_dingy_search_case_base_michael";
+        private const string FallbackScenario = "CODE_HUMAN_POLICE_INVESTIGATE";
+
+        private static bool PlayerOk(Ped player)
+        {
+            return player != null && player.Exists() && player.IsAlive && !player.IsInAnyVehicle(false) && !player.IsRagdoll;
+        }
+
         private static void Arrest(Ped ped)
         {
             if (!TryBeginAction()) return;
+            Ped player = Game.LocalPlayer.Character;
+            bool ownAnim = false;
             try
             {
                 if (!ValidateTarget(ped, "Arrest")) return;
@@ -143,43 +205,142 @@ namespace DELIB_Interactions
                     Game.DisplayNotification("~y~DELIB Interactions~w~: this person is already under arrest.");
                     return;
                 }
-
                 // Never hand PR a ped we are still holding with Grab.
                 if (IsGrabbed(ped)) ReleaseGrab(ped);
 
-                if (!PRBridge.Arrest(ped))
+                // 1) PR's own animated arrest (suspect turns, officer cuffs, cuffs prop).
+                bool prStarted = false;
+                if (PRBridge.ArrestAnimated(ped, player))
                 {
-                    Game.DisplayNotification("~r~DELIB Interactions~w~: Policing Redefined refused the arrest. See RagePluginHook.log.");
-                    return;
+                    uint startBy = Game.GameTime + 2500;
+                    while (Game.GameTime < startBy && ped.Exists())
+                    {
+                        if (PRBridge.IsPedGettingArrested(ped) || PRBridge.IsPedArrested(ped)) { prStarted = true; break; }
+                        GameFiber.Sleep(100);
+                    }
+                    if (prStarted)
+                    {
+                        // Wait for PR's cuffing to finish. If PR's task stops without an arrest
+                        // (player moved away, suspect resisted), treat it as cancelled.
+                        uint doneBy = Game.GameTime + 20000;
+                        int idleTicks = 0;
+                        while (Game.GameTime < doneBy && ped.Exists() && player.Exists() && player.IsAlive)
+                        {
+                            bool getting = PRBridge.IsPedGettingArrested(ped);
+                            bool arrested = PRBridge.IsPedArrested(ped);
+                            if (arrested && !getting) break;
+                            idleTicks = (!getting && !arrested) ? idleTicks + 1 : 0;
+                            if (idleTicks >= 8) break;
+                            GameFiber.Sleep(150);
+                        }
+                        if (ped.Exists() && !PRBridge.IsPedArrested(ped))
+                        {
+                            Game.DisplayNotification("~y~DELIB Interactions~w~: arrest interrupted.");
+                            return;
+                        }
+                    }
+                    else Game.LogTrivial("[DELIB_Interactions] PR animated arrest didn't start; using DELIB cuffing animation.");
                 }
 
-                // PR plays its own cuffing animation; give it a moment, then confirm.
-                uint deadline = Game.GameTime + 6000;
-                while (Game.GameTime < deadline && ped.Exists() && !PRBridge.IsPedArrested(ped))
-                    GameFiber.Sleep(100);
+                // 2) Fallback: our own cuffing animation, then PR's public arrest.
+                if (ped.Exists() && !PRBridge.IsPedArrested(ped) && !PRBridge.IsPedGettingArrested(ped))
+                {
+                    ownAnim = true;
+                    Func<bool> ok = delegate { return PlayerOk(player) && ped.Exists() && ped.IsAlive && !Anim.PlayerWantsOut(); };
+
+                    // Suspect turns its back to the officer.
+                    float away = Anim.HeadingTo(player.Position, ped.Position);
+                    try { NativeFunction.Natives.TASK_ACHIEVE_HEADING(ped, away, 1500); } catch { }
+                    if (!Anim.Wait(1000, ok)) { Game.DisplayNotification("~y~DELIB Interactions~w~: arrest cancelled."); return; }
+
+                    Vector3 behind = ped.GetOffsetPosition(new Vector3(0f, -0.96f, 0f));
+                    Anim.WalkTo(player, behind, ped.Heading, 4000, ok);
+                    if (!ok()) { Game.DisplayNotification("~y~DELIB Interactions~w~: arrest cancelled."); return; }
+                    player.Heading = ped.Heading;
+
+                    Anim.Play(ped, CuffDict, "idle", -1, Anim.UpperBodyLoop);     // hands behind back
+                    if (Anim.Play(player, CuffDict, "a_uncuff", -1, Anim.Normal)) // officer cuffing motion
+                    {
+                        int ms = Math.Max(1500, Math.Min(6000, Anim.DurationMs(CuffDict, "a_uncuff", 3500)));
+                        if (!Anim.Wait(ms, ok)) { Game.DisplayNotification("~y~DELIB Interactions~w~: arrest cancelled."); return; }
+                    }
+                    Anim.Stop(player, CuffDict, "a_uncuff");
+
+                    if (!PRBridge.Arrest(ped))
+                    {
+                        Game.DisplayNotification("~r~DELIB Interactions~w~: Policing Redefined refused the arrest. See RagePluginHook.log.");
+                        return;
+                    }
+                    uint deadline = Game.GameTime + 6000;
+                    while (Game.GameTime < deadline && ped.Exists() && !PRBridge.IsPedArrested(ped))
+                        GameFiber.Sleep(100);
+                    // Keep the hands behind the back if PR didn't apply its own cuffed pose.
+                    if (ped.Exists() && PRBridge.IsPedArrested(ped) && !Anim.IsPlaying(ped, CuffDict, "idle"))
+                        Anim.Play(ped, CuffDict, "idle", -1, Anim.UpperBodyLoop);
+                }
 
                 if (ped.Exists() && PRBridge.IsPedArrested(ped))
                     Game.DisplayNotification("~b~DELIB Interactions~w~: suspect ~g~under arrest~w~. Use Policing Redefined to escort or transport.");
                 else
                     Game.DisplayNotification("~y~DELIB Interactions~w~: arrest started; Policing Redefined hasn't confirmed it yet.");
             }
+            catch (System.Threading.ThreadAbortException) { throw; }
             catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] arrest failed: " + ex); }
-            finally { EndAction(); }
+            finally
+            {
+                if (ownAnim)
+                {
+                    Anim.Stop(player, CuffDict, "a_uncuff");
+                    // Interrupted before the arrest went through: release the hands-behind-back pose.
+                    if (ped != null && ped.Exists() && !PRBridge.IsPedArrested(ped)) Anim.Stop(ped, CuffDict, "idle");
+                }
+                EndAction();
+            }
         }
 
         private static void Search(Ped ped)
         {
             if (!TryBeginAction()) return;
+            Ped player = Game.LocalPlayer.Character;
+            bool pedHandsUp = false, playerAnim = false, playerScenario = false;
             try
             {
                 if (!ValidateTarget(ped, "Search")) return;
+                bool cuffed = PRBridge.IsPedArrested(ped);
 
                 // Hold the ped in place through PR (a ped that is already stopped or arrested is left as is).
-                if (!PRBridge.IsPedArrested(ped) && !PRBridge.IsPedStopped(ped))
-                    PRBridge.Stop(ped);
+                if (!cuffed && !PRBridge.IsPedStopped(ped)) PRBridge.Stop(ped);
+                GameFiber.Sleep(250);
 
-                Game.DisplayNotification("~b~Search~w~: searching...");
-                GameFiber.Sleep(1500);
+                Func<bool> ok = delegate { return PlayerOk(player) && ped.Exists() && ped.IsAlive && !Anim.PlayerWantsOut(); };
+
+                // Suspect turns away and puts their hands up (a cuffed suspect keeps the cuffed pose).
+                float away = Anim.HeadingTo(player.Position, ped.Position);
+                if (!cuffed)
+                {
+                    try { NativeFunction.Natives.TASK_ACHIEVE_HEADING(ped, away, 1500); } catch { }
+                    if (!Anim.Wait(1000, ok)) { Game.DisplayNotification("~y~Search~w~: cancelled."); return; }
+                    pedHandsUp = Anim.Play(ped, HandsUpDict, "idle_a", -1, Anim.Loop, 2f, -2f);
+                }
+
+                // Officer steps in behind the suspect and frisks them.
+                Vector3 behind = ped.GetOffsetPosition(new Vector3(0f, -0.8f, 0f));
+                Anim.WalkTo(player, behind, ped.Heading, 4000, ok);
+                if (!ok()) { Game.DisplayNotification("~y~Search~w~: cancelled."); return; }
+                player.Heading = Anim.HeadingTo(player.Position, ped.Position);
+
+                int friskMs;
+                if (Anim.Play(player, FriskDict, "player_search", -1, Anim.Normal))
+                {
+                    playerAnim = true;
+                    friskMs = Math.Max(3000, Math.Min(9000, Anim.DurationMs(FriskDict, "player_search", 5000)));
+                }
+                else
+                {
+                    playerScenario = Anim.Scenario(player, FallbackScenario);
+                    friskMs = 4500;
+                }
+                if (!Anim.Wait(friskMs, ok)) { Game.DisplayNotification("~y~Search~w~: cancelled."); return; }
                 if (!ped.Exists()) return;
 
                 var items = PRBridge.GetPedSearchItems(ped);
@@ -193,25 +354,18 @@ namespace DELIB_Interactions
                     Game.DisplayNotification("~b~Search~w~: Policing Redefined found no items on this person.");
                     return;
                 }
-
                 Game.LogTrivial("[DELIB_Interactions] search found " + items.Count + " item(s).");
-                // A few items per notification so long lists aren't cut off.
-                const int perNotification = 4;
-                for (int i = 0; i < items.Count; i += perNotification)
-                {
-                    var lines = new System.Text.StringBuilder();
-                    lines.Append(i == 0 ? "~b~Search results~w~ (" + items.Count + ")" : "~b~Search results~w~ (cont.)");
-                    for (int j = i; j < items.Count && j < i + perNotification; j++)
-                    {
-                        lines.Append("~n~");
-                        lines.Append(items[j].IsWeapon ? "~r~" : "~w~");
-                        lines.Append("- ").Append(items[j].Name).Append("~w~");
-                    }
-                    Game.DisplayNotification(lines.ToString());
-                }
+                ShowItems("Search results", items);
             }
+            catch (System.Threading.ThreadAbortException) { throw; }
             catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] search failed: " + ex); }
-            finally { EndAction(); }
+            finally
+            {
+                if (playerAnim) Anim.Stop(player, FriskDict, "player_search");
+                if (playerScenario) { try { if (player.Exists()) player.Tasks.Clear(); } catch { } }
+                if (pedHandsUp) Anim.Stop(ped, HandsUpDict, "idle_a");
+                EndAction();
+            }
         }
         private static void Grab(Ped ped)
         {
@@ -278,6 +432,7 @@ namespace DELIB_Interactions
                 }
 
                 if (!ped.Exists()) return;
+                if (!PRBridge.IsPedArrested(ped)) Anim.Stop(ped, CuffDict, "idle");
                 if (PRBridge.IsPedArrested(ped))
                     Game.DisplayNotification("~r~DELIB Interactions~w~: couldn't uncuff this person. See RagePluginHook.log.");
                 else
@@ -426,12 +581,87 @@ namespace DELIB_Interactions
             return NotOccupiedByPlayer(vehicle) && !vehicle.IsDead && !PoliceCheck.IsPoliceVehicle(vehicle);
         }
 
+        private sealed class SearchSpot
+        {
+            internal Vector3 Stand;
+            internal Vector3 LookAt;
+            internal int[] Doors;
+            internal string Name;
+        }
+
+        private static bool DoorValid(Vehicle v, int door)
+        {
+            try { return NativeFunction.Natives.GET_IS_DOOR_VALID<bool>(v, door); } catch { return false; }
+        }
+
+        /// <summary>Local Y of a door bone (its hinge), or the fallback.</summary>
+        private static float BoneLocalY(Vehicle v, string bone, float fallback)
+        {
+            try
+            {
+                int index = NativeFunction.Natives.GET_ENTITY_BONE_INDEX_BY_NAME<int>(v, bone);
+                if (index == -1) return fallback;
+                Vector3 world = NativeFunction.Natives.GET_WORLD_POSITION_OF_ENTITY_BONE<Vector3>(v, index);
+                Vector3 local = NativeFunction.Natives.GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS<Vector3>(v, world.X, world.Y, world.Z);
+                return local.Y;
+            }
+            catch { return fallback; }
+        }
+
+        /// <summary>Driver side, trunk, passenger side, using only doors the vehicle really has.</summary>
+        private static List<SearchSpot> BuildSearchSpots(Vehicle v, Vector3 playerPos)
+        {
+            var spots = new List<SearchSpot>();
+            Vector3 min, max;
+            v.Model.GetDimensions(out min, out max);
+            bool bike = v.IsBike || v.IsBicycle;
+
+            if (DoorValid(v, 0))
+            {
+                float y = BoneLocalY(v, "door_dside_f", max.Y * 0.15f) - 0.55f;
+                var doors = new List<int> { 0 };
+                if (DoorValid(v, 2)) doors.Add(2);
+                spots.Add(new SearchSpot { Name = "driver side", Doors = doors.ToArray(),
+                    Stand = v.GetOffsetPosition(new Vector3(min.X - 0.65f, y, 0f)),
+                    LookAt = v.GetOffsetPosition(new Vector3(min.X * 0.2f, y - 0.2f, 0.2f)) });
+            }
+            if (!bike && DoorValid(v, 5) && NativeFunction.Natives.GET_ENTITY_BONE_INDEX_BY_NAME<int>(v, "boot") != -1)
+            {
+                spots.Add(new SearchSpot { Name = "trunk", Doors = new[] { 5 },
+                    Stand = v.GetOffsetPosition(new Vector3(0f, min.Y - 0.7f, 0f)),
+                    LookAt = v.GetOffsetPosition(new Vector3(0f, min.Y + 0.6f, 0.1f)) });
+            }
+            if (DoorValid(v, 1))
+            {
+                float y = BoneLocalY(v, "door_pside_f", max.Y * 0.15f) - 0.55f;
+                var doors = new List<int> { 1 };
+                if (DoorValid(v, 3)) doors.Add(3);
+                spots.Add(new SearchSpot { Name = "passenger side", Doors = doors.ToArray(),
+                    Stand = v.GetOffsetPosition(new Vector3(max.X + 0.65f, y, 0f)),
+                    LookAt = v.GetOffsetPosition(new Vector3(max.X * 0.2f, y - 0.2f, 0.2f)) });
+            }
+            if (spots.Count == 0)
+            {
+                // No usable doors (bike, open-top): search from the side nearest the player.
+                spots.Add(new SearchSpot { Name = "vehicle", Doors = new int[0],
+                    Stand = playerPos, LookAt = v.Position });
+            }
+            else if (spots.Count == 3 && spots[2].Stand.DistanceTo(playerPos) < spots[0].Stand.DistanceTo(playerPos))
+            {
+                // Start on the side the player is standing on.
+                spots.Reverse();
+            }
+            return spots;
+        }
+
         private static void SearchVehicle(Vehicle vehicle)
         {
             if (!TryBeginAction()) return;
+            Ped player = Game.LocalPlayer.Character;
+            var opened = new List<int>();
+            bool playerAnim = false, playerScenario = false;
             try
             {
-                Ped player = Game.LocalPlayer.Character;
                 if (vehicle == null || !vehicle.Exists() || player == null || !player.Exists() || player.IsDead) return;
                 if (player.IsInAnyVehicle(false))
                 {
@@ -445,10 +675,53 @@ namespace DELIB_Interactions
                     return;
                 }
 
-                NativeFunction.Natives.TASK_TURN_PED_TO_FACE_ENTITY(player, vehicle, 1000);
-                GameFiber.Sleep(1000);
-                Game.DisplaySubtitle("Searching the vehicle...", 2000);
-                GameFiber.Sleep(2000);
+                Func<bool> ok = delegate
+                {
+                    return PlayerOk(player) && vehicle.Exists() && !vehicle.IsDead && vehicle.Speed < 1f && !Anim.PlayerWantsOut();
+                };
+
+                foreach (SearchSpot spot in BuildSearchSpots(vehicle, player.Position))
+                {
+                    if (!ok()) break;
+                    Anim.NavTo(player, spot.Stand, 8000, ok);
+                    if (!ok()) break;
+
+                    foreach (int door in spot.Doors)
+                    {
+                        float ratio = 0f;
+                        try { ratio = NativeFunction.Natives.GET_VEHICLE_DOOR_ANGLE_RATIO<float>(vehicle, door); } catch { }
+                        if (ratio < 0.1f)
+                        {
+                            try { NativeFunction.Natives.SET_VEHICLE_DOOR_OPEN(vehicle, door, false, false); } catch { }
+                            opened.Add(door);
+                        }
+                    }
+                    try { NativeFunction.Natives.TASK_TURN_PED_TO_FACE_COORD(player, spot.LookAt.X, spot.LookAt.Y, spot.LookAt.Z, 1000); } catch { }
+                    if (!Anim.Wait(900, ok)) break;
+
+                    Game.DisplaySubtitle("Searching the " + spot.Name + "...", 4500);
+                    playerAnim = Anim.Play(player, CarSearchDict, CarSearchClip, 4500, Anim.Loop, 2f, -2f);
+                    if (!playerAnim) playerScenario = Anim.Scenario(player, FallbackScenario);
+                    bool done = Anim.Wait(4500, ok);
+                    if (playerAnim) { Anim.Stop(player, CarSearchDict, CarSearchClip); playerAnim = false; }
+                    if (playerScenario) { try { player.Tasks.Clear(); } catch { } playerScenario = false; }
+                    if (!done) break;
+
+                    // Close this spot's doors before moving on.
+                    foreach (int door in spot.Doors)
+                    {
+                        if (!opened.Contains(door)) continue;
+                        try { NativeFunction.Natives.SET_VEHICLE_DOOR_SHUT(vehicle, door, false); } catch { }
+                        opened.Remove(door);
+                    }
+                    GameFiber.Sleep(300);
+                }
+
+                if (!ok() && (vehicle.Exists() && !vehicle.IsDead))
+                {
+                    Game.DisplayNotification("~y~Vehicle search~w~: cancelled.");
+                    return;
+                }
                 if (!vehicle.Exists()) return;
 
                 List<PRBridge.FoundItem> items = PRBridge.GetVehicleSearchItems(vehicle);
@@ -460,10 +733,20 @@ namespace DELIB_Interactions
                 }
                 ShowItems("Vehicle search: " + vehicle.Model.Name, items);
             }
+            catch (System.Threading.ThreadAbortException) { throw; }
             catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] vehicle search failed: " + ex); }
-            finally { EndAction(); }
+            finally
+            {
+                if (playerAnim) Anim.Stop(player, CarSearchDict, CarSearchClip);
+                if (playerScenario) { try { if (player.Exists()) player.Tasks.Clear(); } catch { } }
+                if (vehicle != null && vehicle.Exists())
+                    foreach (int door in opened)
+                    {
+                        try { NativeFunction.Natives.SET_VEHICLE_DOOR_SHUT(vehicle, door, false); } catch { }
+                    }
+                EndAction();
+            }
         }
-
         private static void ShowItems(string title, List<PRBridge.FoundItem> items)
         {
             if (items.Count == 0)

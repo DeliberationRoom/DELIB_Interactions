@@ -71,6 +71,81 @@ namespace DELIB_Interactions
             }
         }
 
+        // ----- v2 (vehicle + stay/follow); optional so an older DELIB_K9 still works for Sniff -----
+        private static bool _v2Tried;
+        private static Func<Ped> _getPartner;
+        private static Func<bool> _isInVehicle;
+        private static Func<Vehicle> _getVehicle;
+        private static Func<bool> _isStaying;
+        private static Func<Vehicle, bool> _canLoadInto;
+        private static Func<Vehicle, bool> _loadInto;
+        private static Func<bool> _exitVehicle;
+        private static Func<bool> _toggleStayFollow;
+
+        private static bool ResolveV2()
+        {
+            if (_getPartner != null) return true;
+            if (!Resolve()) return false;
+            if (_v2Tried) return false;
+            _v2Tried = true;
+            try
+            {
+                Type api = _canSniff.Method.DeclaringType;
+                const BindingFlags F = BindingFlags.Public | BindingFlags.Static;
+                MethodInfo gp = api.GetMethod("GetPartner", F, null, Type.EmptyTypes, null);
+                MethodInfo iv = api.GetMethod("IsPartnerInVehicle", F, null, Type.EmptyTypes, null);
+                MethodInfo gv = api.GetMethod("GetPartnerVehicle", F, null, Type.EmptyTypes, null);
+                MethodInfo st = api.GetMethod("IsPartnerStaying", F, null, Type.EmptyTypes, null);
+                MethodInfo cl = api.GetMethod("CanLoadInto", F, null, new[] { typeof(Vehicle) }, null);
+                MethodInfo li = api.GetMethod("LoadIntoVehicle", F, null, new[] { typeof(Vehicle) }, null);
+                MethodInfo ex = api.GetMethod("ExitVehicle", F, null, Type.EmptyTypes, null);
+                MethodInfo tg = api.GetMethod("ToggleStayFollow", F, null, Type.EmptyTypes, null);
+                if (gp == null || iv == null || gv == null || st == null || cl == null || li == null || ex == null || tg == null)
+                {
+                    Game.LogTrivial("[DELIB_Interactions] DELIB_K9 has no vehicle/stay API (update DELIB_K9); K9 vehicle options hidden.");
+                    return false;
+                }
+                _isInVehicle = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), iv);
+                _getVehicle = (Func<Vehicle>)Delegate.CreateDelegate(typeof(Func<Vehicle>), gv);
+                _isStaying = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), st);
+                _canLoadInto = (Func<Vehicle, bool>)Delegate.CreateDelegate(typeof(Func<Vehicle, bool>), cl);
+                _loadInto = (Func<Vehicle, bool>)Delegate.CreateDelegate(typeof(Func<Vehicle, bool>), li);
+                _exitVehicle = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), ex);
+                _toggleStayFollow = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), tg);
+                _getPartner = (Func<Ped>)Delegate.CreateDelegate(typeof(Func<Ped>), gp);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Game.LogTrivial("[DELIB_Interactions] DELIB_K9 v2 link failed: " + e.Message);
+                _getPartner = null;
+                return false;
+            }
+        }
+
+        internal static Ped GetPartner()
+        {
+            if (!ResolveV2()) return null;
+            try { Ped p = _getPartner(); return p != null && p.Exists() ? p : null; } catch { return null; }
+        }
+
+        internal static bool IsPartner(Ped ped)
+        {
+            if (ped == null || !ped.Exists()) return false;
+            Ped dog = GetPartner();
+            return dog != null && dog == ped;
+        }
+
+        internal static bool IsInVehicle() { if (!ResolveV2()) return false; try { return _isInVehicle(); } catch { return false; } }
+        internal static Vehicle PartnerVehicle() { if (!ResolveV2()) return null; try { return _getVehicle(); } catch { return null; } }
+        internal static bool IsStaying() { if (!ResolveV2()) return false; try { return _isStaying(); } catch { return false; } }
+        internal static bool CanLoadInto(Vehicle v) { if (!ResolveV2() || v == null || !v.Exists()) return false; try { return _canLoadInto(v); } catch { return false; } }
+
+        /// <summary>null when DELIB_K9 (v2) isn't available.</summary>
+        internal static bool? LoadInto(Vehicle v) { if (!ResolveV2()) return null; try { return _loadInto(v); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 load failed: " + e); return false; } }
+        internal static bool? ExitVehicle() { if (!ResolveV2()) return null; try { return _exitVehicle(); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 exit failed: " + e); return false; } }
+        internal static bool? ToggleStayFollow() { if (!ResolveV2()) return null; try { return _toggleStayFollow(); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 stay/follow failed: " + e); return null; } }
+
         internal static bool CanSniff(Entity target)
         {
             if (target == null || !target.Exists() || !Resolve()) return false;
