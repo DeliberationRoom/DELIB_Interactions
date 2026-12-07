@@ -313,12 +313,19 @@ namespace DELIB_Interactions
                 Enabled = trackOk,
                 Run = delegate { K9Bridge.Track(null); }
             });
-            items.Add(new SelfItem
+            // Send is for the bite dog only: hidden for the Labrador (like sniff is hidden for the bite dog).
+            if (!K9Bridge.IsDrugPartner())
             {
-                Label = (caps & K9Bridge.CapSend) != 0 ? "Send / Attack" : "Send / Attack (coming soon)",
-                Enabled = sendOk,
-                Run = delegate { K9Bridge.Send(null); }
-            });
+                items.Add(new SelfItem
+                {
+                    Label = (caps & K9Bridge.CapSend) != 0
+                        ? (inVehicle ? "Send / Attack (in vehicle)" : "Send / Attack")
+                        : "Send / Attack (coming soon)",
+                    Enabled = sendOk && !inVehicle,
+                    DismissMenu = true, // the picker needs the camera and the cursor
+                    Run = delegate { if (K9Bridge.Send(null) == null) Game.DisplayNotification(DefaultInteractions.K9MissingText); }
+                });
+            }
             items.Add(new SelfItem
             {
                 Label = (caps & K9Bridge.CapRecall) != 0 ? "Recall" : "Recall (coming soon)",
