@@ -8,7 +8,7 @@ namespace DELIB_Interactions
 {
     /// <summary>
     /// SELF menu: Left Alt + the SelfMenuModifier (default Left Shift). Same third-eye look as the
-    /// world menu, but anchored on the player. Root: K9, Equipment. Each opens a sub page.
+    /// world menu, but anchored on the player. Root: K9 (only if a dog is equipped) and Equipment.
     /// </summary>
     internal static partial class InteractionEngine
     {
@@ -235,16 +235,15 @@ namespace DELIB_Interactions
         private static void BuildRootPage(List<SelfItem> items)
         {
             items.Add(new SelfItem { Label = "SELF", Header = true });
-            if (K9Bridge.IsAvailable)
+            // K9 only when a partner is actually out. Missing DELIB_K9 or a failed API call hides it.
+            if (K9Bridge.IsPartnerEquipped())
                 items.Add(new SelfItem { Label = "K9  >", Page = PageK9 });
-            else
-                items.Add(new SelfItem { Label = "K9 not available", Enabled = false });
             items.Add(new SelfItem { Label = "Equipment  >", Page = PageEquipment });
         }
 
         private static void BuildK9Page(List<SelfItem> items)
         {
-            if (!K9Bridge.IsAvailable) { _selfPage = PageRoot; BuildRootPage(items); return; }
+            if (!K9Bridge.IsPartnerEquipped()) { _selfPage = PageRoot; BuildRootPage(items); return; }
 
             Ped dog = K9Bridge.GetPartner();
             bool deployed = dog != null;
@@ -349,7 +348,6 @@ namespace DELIB_Interactions
                     Loadout.GiveNowFromConsole();
                 }
             });
-            items.Add(new SelfItem { Label = "Toggle Flashlight Attachment", Run = SelfEquipment.ToggleFlashlight });
             // Room for more: add SelfItem rows here (armor, radio, vest, etc.).
             items.Add(new SelfItem { Label = "<  Back", Page = PageRoot });
         }

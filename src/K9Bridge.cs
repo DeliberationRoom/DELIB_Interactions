@@ -74,6 +74,8 @@ namespace DELIB_Interactions
         // ----- v2 (vehicle + stay/follow); optional so an older DELIB_K9 still works for Sniff -----
         private static bool _v2Tried;
         private static Func<Ped> _getPartner;
+        private static Func<bool> _isEquipped;
+        private static bool _isEquippedTried;
         private static Func<bool> _isInVehicle;
         private static Func<Vehicle> _getVehicle;
         private static Func<bool> _isStaying;
@@ -130,6 +132,36 @@ namespace DELIB_Interactions
         {
             if (!ResolveV2()) return null;
             try { Ped p = _getPartner(); return p != null && p.Exists() ? p : null; } catch { return null; }
+        }
+
+        /// <summary>
+        /// True when a K9 is equipped. Uses K9Api.IsEquipped (cached, AV-safe) when present.
+        /// If DELIB_K9 is missing or the call fails, returns false and does not throw.
+        /// </summary>
+        internal static bool IsPartnerEquipped()
+        {
+            try
+            {
+                if (!Resolve()) return false;
+                if (_isEquipped == null && !_isEquippedTried)
+                {
+                    _isEquippedTried = true;
+                    Type api = _canSniff != null ? _canSniff.Method.DeclaringType : null;
+                    if (api != null)
+                    {
+                        var F = BindingFlags.Public | BindingFlags.Static;
+                        MethodInfo eq = api.GetMethod("IsEquipped", F, null, Type.EmptyTypes, null);
+                        if (eq == null) eq = api.GetMethod("IsPartnerDeployed", F, null, Type.EmptyTypes, null);
+                        if (eq != null) _isEquipped = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), eq);
+                    }
+                }
+                if (_isEquipped != null) return _isEquipped();
+                return GetPartner() != null;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         internal static bool IsPartner(Ped ped)
