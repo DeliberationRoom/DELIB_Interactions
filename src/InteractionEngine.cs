@@ -15,7 +15,7 @@ namespace DELIB_Interactions
         internal int HoveredOption = -1;
     }
 
-    internal static class InteractionEngine
+    internal static partial class InteractionEngine
     {
         private const float FocusRadius = 48f;
         private const float RowHeight = 28f;
@@ -61,6 +61,7 @@ namespace DELIB_Interactions
         {
             _running = false;
             _active = false;
+            _selfActive = false;
             Game.RawFrameRender -= Render;
             GameFiber action = _actionFiber;
             _actionFiber = null;
@@ -91,15 +92,49 @@ namespace DELIB_Interactions
             internal List<InteractionOption> Options;
         }
 
+        private enum Mode { None, World, Self }
+
+        // With a self-menu modifier configured, wait this long after Left Alt goes down before opening the
+        // world menu, so Shift pressed a hair after Alt doesn't flash the world menu first.
+        private const uint WorldGraceMs = 90;
+
         private static void UpdateLoop()
         {
             var candidates = new List<Candidate>();
             uint lastScan = 0;
             bool scanned = false;
+            uint altDownSince = 0;
 
             while (_running)
             {
-                if (!Game.IsKeyDownRightNow(Config.InteractionKey) || IsUiBlocked())
+                bool altDown = Game.IsKeyDownRightNow(Config.InteractionKey);
+                Mode want = Mode.None;
+                if (altDown && !IsUiBlocked())
+                {
+                    if (altDownSince == 0) altDownSince = Game.GameTime;
+                    if (IsSelfModifierDown())
+                    {
+                        want = Mode.Self;
+                    }
+                    else if (_active || _selfActive || Config.SelfMenuModifier == System.Windows.Forms.Keys.None ||
+                        Game.GameTime - altDownSince >= WorldGraceMs)
+                    {
+                        want = Mode.World;
+                    }
+                    else
+                    {
+                        GameFiber.Yield(); // still inside the grace window: neither menu yet
+                        continue;
+                    }
+                }
+                else
+                {
+                    altDownSince = 0;
+                }
+
+                if (want != Mode.Self && _selfActive) SelfClose();
+
+                if (want != Mode.World)
                 {
                     if (_active)
                     {
@@ -109,22 +144,47 @@ namespace DELIB_Interactions
                         scanned = false;
                         lock (Sync) { _snapshot = new List<InteractionDot>(); }
                     }
-                    if (Config.DisableReplayRecording)
+                    if (want == Mode.None)
                     {
-                        // Needs to run every frame to keep the controls suppressed.
-                        DisableReplayControls();
-                        GameFiber.Yield();
+                        if (Config.DisableReplayRecording)
+                        {
+                            // Needs to run every frame to keep the controls suppressed.
+                            DisableReplayControls();
+                            GameFiber.Yield();
+                        }
+                        else
+                        {
+                            GameFiber.Sleep(50);
+                        }
+                        continue;
                     }
-                    else
-                    {
-                        GameFiber.Sleep(50);
-                    }
-                    continue;
                 }
 
                 Ped player = Game.LocalPlayer.Character;
                 if (player == null || !player.Exists())
                 {
+                    GameFiber.Yield();
+                    continue;
+                }
+
+                if (want == Mode.Self)
+                {
+                    if (_active)
+                    {
+                        _active = false;
+                        _focusedEntity = null;
+                        candidates.Clear();
+                        scanned = false;
+                        lock (Sync) { _snapshot = new List<InteractionDot>(); }
+                    }
+                    try
+                    {
+                        SelfFrame(player);
+                    }
+                    catch (Exception ex)
+                    {
+                        Game.LogTrivial("[DELIB_Interactions] self menu frame failed: " + ex);
+                    }
                     GameFiber.Yield();
                     continue;
                 }
@@ -156,6 +216,17 @@ namespace DELIB_Interactions
                 }
                 GameFiber.Yield();
             }
+        }
+
+        private static bool IsSelfModifierDown()
+        {
+            System.Windows.Forms.Keys key = Config.SelfMenuModifier;
+            if (key == System.Windows.Forms.Keys.None) return false;
+            if (key == System.Windows.Forms.Keys.ShiftKey)
+                return Game.IsKeyDownRightNow(System.Windows.Forms.Keys.LShiftKey) || Game.IsKeyDownRightNow(System.Windows.Forms.Keys.RShiftKey);
+            if (key == System.Windows.Forms.Keys.ControlKey)
+                return Game.IsKeyDownRightNow(System.Windows.Forms.Keys.LControlKey) || Game.IsKeyDownRightNow(System.Windows.Forms.Keys.RControlKey);
+            return Game.IsKeyDownRightNow(key);
         }
 
         private static void DisableReplayControls()
@@ -370,6 +441,7 @@ namespace DELIB_Interactions
 
         private static void Render(object sender, GraphicsEventArgs e)
         {
+            if (_selfActive) { RenderSelf(e); return; }
             if (!_active) return;
             List<InteractionDot> dots;
             lock (Sync)

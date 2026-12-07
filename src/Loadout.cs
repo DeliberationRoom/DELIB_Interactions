@@ -26,9 +26,13 @@ namespace DELIB_Interactions
         private static GameFiber _fiber;
         private const int VerifyWindowMs = 25000;
 
+        /// <summary>Flashlight components the player removed on purpose from the self menu; the re-give window must not put them back.</summary>
+        internal static readonly HashSet<uint> UserRemovedComponents = new HashSet<uint>();
+
         internal static void Start()
         {
             _running = true;
+            UserRemovedComponents.Clear();
             _onDuty = true; // LSPDFR only loads this plugin while going on duty.
             try
             {
@@ -75,6 +79,7 @@ namespace DELIB_Interactions
         /// <summary>Console command helper: give the loadout right now and re-verify for a few seconds.</summary>
         internal static void GiveNowFromConsole()
         {
+            UserRemovedComponents.Clear();
             _onDuty = true;
             Schedule(0);
         }
@@ -254,6 +259,7 @@ namespace DELIB_Interactions
             else if (Config.LoadoutRifleFlashlight && name.Equals("WEAPON_CARBINERIFLE", StringComparison.OrdinalIgnoreCase)) component = "COMPONENT_AT_AR_FLSH";
             if (component == null) return;
             uint comp = Game.GetHashKey(component);
+            if (UserRemovedComponents.Contains(comp)) return;
             if (!NativeFunction.Natives.HAS_PED_GOT_WEAPON_COMPONENT<bool>(player, weaponHash, comp))
                 NativeFunction.Natives.GIVE_WEAPON_COMPONENT_TO_PED(player, weaponHash, comp);
         }

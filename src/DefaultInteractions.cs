@@ -54,20 +54,21 @@ namespace DELIB_Interactions
             return v != null && v.Exists() && PoliceCheck.IsPoliceVehicle(v) && K9Bridge.CanLoadInto(v);
         }
 
+        internal const string K9MissingText = K9Missing;
         private const string K9Missing = "~y~DELIB Interactions~w~: needs an up-to-date ~b~DELIB_K9~w~ with a deployed dog.";
 
-        private static void K9Load(Vehicle v)
+        internal static void K9Load(Vehicle v)
         {
             if (v == null) { Game.DisplayNotification("~y~DELIB Interactions~w~: no vehicle of yours nearby."); return; }
             if (K9Bridge.LoadInto(v) == null) Game.DisplayNotification(K9Missing);
         }
 
-        private static void K9Exit()
+        internal static void K9Exit()
         {
             if (K9Bridge.ExitVehicle() == null) Game.DisplayNotification(K9Missing);
         }
 
-        private static void K9Toggle()
+        internal static void K9Toggle()
         {
             if (K9Bridge.ToggleStayFollow() == null) Game.DisplayNotification(K9Missing);
         }

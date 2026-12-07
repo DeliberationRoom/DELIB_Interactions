@@ -176,5 +176,70 @@ namespace DELIB_Interactions
             try { return _sniffVehicle(vehicle); }
             catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] K9 SniffVehicle failed: " + ex); return false; }
         }
+        // ----- v3 (self menu): capabilities, sniff-nearest / pick, and the Track / Send / Recall stubs -----
+        private static bool _v3Tried;
+        private static Func<int> _capabilities;
+        private static Func<Ped, bool> _track;
+        private static Func<Ped, bool> _send;
+        private static Func<bool> _recall;
+        private static Func<float, bool> _sniffNearest;
+        private static Func<bool, bool> _pickSniff;
+
+        internal const int CapTrack = 1;
+        internal const int CapSend = 2;
+        internal const int CapRecall = 4;
+
+        private static bool ResolveV3()
+        {
+            if (_capabilities != null) return true;
+            if (!Resolve()) return false;
+            if (_v3Tried) return false;
+            _v3Tried = true;
+            try
+            {
+                Type api = _canSniff.Method.DeclaringType;
+                const BindingFlags F = BindingFlags.Public | BindingFlags.Static;
+                MethodInfo cap = api.GetMethod("GetCapabilities", F, null, Type.EmptyTypes, null);
+                MethodInfo tr = api.GetMethod("TrackSuspect", F, null, new[] { typeof(Ped) }, null);
+                MethodInfo se = api.GetMethod("SendToApprehend", F, null, new[] { typeof(Ped) }, null);
+                MethodInfo rc = api.GetMethod("Recall", F, null, Type.EmptyTypes, null);
+                MethodInfo sn = api.GetMethod("SniffNearest", F, null, new[] { typeof(float) }, null);
+                MethodInfo pk = api.GetMethod("PickSniffTarget", F, null, new[] { typeof(bool) }, null);
+                if (cap == null || tr == null || se == null || rc == null || sn == null || pk == null)
+                {
+                    Game.LogTrivial("[DELIB_Interactions] DELIB_K9 has no v3 API (update DELIB_K9); self-menu K9 extras limited.");
+                    return false;
+                }
+                _track = (Func<Ped, bool>)Delegate.CreateDelegate(typeof(Func<Ped, bool>), tr);
+                _send = (Func<Ped, bool>)Delegate.CreateDelegate(typeof(Func<Ped, bool>), se);
+                _recall = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), rc);
+                _sniffNearest = (Func<float, bool>)Delegate.CreateDelegate(typeof(Func<float, bool>), sn);
+                _pickSniff = (Func<bool, bool>)Delegate.CreateDelegate(typeof(Func<bool, bool>), pk);
+                _capabilities = (Func<int>)Delegate.CreateDelegate(typeof(Func<int>), cap);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Game.LogTrivial("[DELIB_Interactions] DELIB_K9 v3 link failed: " + e.Message);
+                _capabilities = null;
+                return false;
+            }
+        }
+
+        /// <summary>True when the linked DELIB_K9 has the v3 self-menu API.</summary>
+        internal static bool HasV3 { get { return ResolveV3(); } }
+
+        /// <summary>Bit mask of the Track / Send / Recall features that are really built (0 on a stub or old K9).</summary>
+        internal static int Capabilities()
+        {
+            if (!ResolveV3()) return 0;
+            try { return _capabilities(); } catch { return 0; }
+        }
+
+        internal static bool? SniffNearest(float range) { if (!ResolveV3()) return null; try { return _sniffNearest(range); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 SniffNearest failed: " + e); return false; } }
+        internal static bool? PickSniff(bool vehicle) { if (!ResolveV3()) return null; try { return _pickSniff(vehicle); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 PickSniff failed: " + e); return false; } }
+        internal static bool? Track(Ped target) { if (!ResolveV3()) return null; try { return _track(target); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 Track failed: " + e); return false; } }
+        internal static bool? Send(Ped target) { if (!ResolveV3()) return null; try { return _send(target); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 Send failed: " + e); return false; } }
+        internal static bool? Recall() { if (!ResolveV3()) return null; try { return _recall(); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 Recall failed: " + e); return false; } }
     }
 }

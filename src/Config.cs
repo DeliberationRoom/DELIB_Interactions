@@ -14,6 +14,8 @@ namespace DELIB_Interactions
         internal static float Range = 15f; // metres; third-eye scan (was 10)
         internal static float InteractionDistance = 2.286f; // metres (7.5 feet; was 5)
         internal static bool DisableReplayRecording = false;
+        // Hold this together with InteractionKey to open the SELF menu (K9 / Equipment) instead of the world menu. None disables it.
+        internal static Keys SelfMenuModifier = Keys.LShiftKey;
         internal static float PoliceVehicleSearchRange = 20f; // metres, for Place in Vehicle
 
         // [Loadout]
@@ -41,6 +43,18 @@ namespace DELIB_Interactions
             return list;
         }
 
+        /// <summary>The self-menu modifier may be None, a Shift/Control key (Hanson's choice: LShiftKey), A-Z, 0-9 or F13-F24; never the interaction key itself.</summary>
+        internal static bool IsAllowedSelfModifier(Keys key)
+        {
+            if (key == Keys.None) return true;
+            if (key == InteractionKey || key == Keys.Menu || key == Keys.LMenu || key == Keys.RMenu) return false;
+            if (key == Keys.ShiftKey || key == Keys.LShiftKey || key == Keys.RShiftKey) return true;
+            if (key == Keys.ControlKey || key == Keys.LControlKey || key == Keys.RControlKey) return true;
+            if (key >= Keys.A && key <= Keys.Z) return true;
+            if (key >= Keys.D0 && key <= Keys.D9) return true;
+            if (key >= Keys.F13 && key <= Keys.F24) return true;
+            return false;
+        }
         internal static void Load()
         {
             try
@@ -75,6 +89,18 @@ namespace DELIB_Interactions
                 if (bool.TryParse(ini.ReadString("General", "DisableReplayRecording", "false"), out disableReplay))
                     DisableReplayRecording = disableReplay;
 
+                if (!ini.DoesKeyExist("General", "SelfMenuModifier")) ini.Write("General", "SelfMenuModifier", "LShiftKey");
+                string modText = ini.ReadString("General", "SelfMenuModifier", "LShiftKey").Trim();
+                Keys mod;
+                if (Enum.TryParse(modText, true, out mod) && IsAllowedSelfModifier(mod))
+                {
+                    SelfMenuModifier = mod;
+                }
+                else
+                {
+                    SelfMenuModifier = Keys.LShiftKey;
+                    Game.LogTrivial("[DELIB_Interactions] SelfMenuModifier '" + modText + "' is not allowed (use None, a Shift/Control key, A-Z, 0-9 or F13-F24, and not the interaction key); using LShiftKey.");
+                }
                 if (!ini.DoesKeyExist("General", "PoliceVehicleSearchRange")) ini.Write("General", "PoliceVehicleSearchRange", "20");
                 float pvRange;
                 if (float.TryParse(ini.ReadString("General", "PoliceVehicleSearchRange", "20"), NumberStyles.Float, CultureInfo.InvariantCulture, out pvRange))

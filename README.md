@@ -17,6 +17,14 @@ hand icon. Hover a hand to expand its context menu and click an option to run it
 - Public `InteractionApi` so other plugins can register their own options
 - Configurable key and scan range via `DELIB_Interactions.ini`
 
+## Self menu (Left Shift + Left Alt)
+
+Hold **Left Shift + Left Alt** for the SELF menu: same third-eye look, anchored on you. Release Alt to close.
+Top level: **K9** and **Equipment**. K9: Stay/Follow, Load/Exit Vehicle, Sniff Nearest, Sniff: Pick Ped/Vehicle,
+and Track / Send-Attack / Recall (greyed "coming soon" until DELIB_K9 reports the capability). Equipment: Refill Duty
+Loadout, Toggle Flashlight Attachment. Without DELIB_K9 the K9 entry reads "K9 not available". While it is open,
+sprint, attack, aim, look and the weapon wheel are suppressed, and the world menu does not open.
+Change the modifier with `SelfMenuModifier=LShiftKey` under `[General]` (`None` turns the self menu off).
 ## Requirements
 
 - RAGE Plugin Hook
