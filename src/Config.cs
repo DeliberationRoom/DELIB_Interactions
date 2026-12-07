@@ -11,8 +11,8 @@ namespace DELIB_Interactions
         private const string IniPath = @"plugins\LSPDFR\DELIB_Interactions.ini";
 
         internal static Keys InteractionKey = Keys.LMenu;
-        internal static float Range = 10f;
-        internal static float InteractionDistance = 1.524f; // meters (5 feet default)
+        internal static float Range = 15f; // metres; third-eye scan (was 10)
+        internal static float InteractionDistance = 2.286f; // metres (7.5 feet; was 5)
         internal static bool DisableReplayRecording = false;
         internal static float PoliceVehicleSearchRange = 20f; // metres, for Place in Vehicle
 
@@ -53,15 +53,22 @@ namespace DELIB_Interactions
                 if (Enum.TryParse(ini.ReadString("General", "InteractionKey", "LMenu"), true, out parsed))
                     InteractionKey = parsed;
 
-                if (!ini.DoesKeyExist("General", "Range")) ini.Write("General", "Range", "10");
+                if (!ini.DoesKeyExist("General", "Range")) ini.Write("General", "Range", "15");
                 float range;
-                if (float.TryParse(ini.ReadString("General", "Range", "10"), NumberStyles.Float, CultureInfo.InvariantCulture, out range))
-                    Range = Math.Max(2f, Math.Min(30f, range));
+                if (float.TryParse(ini.ReadString("General", "Range", "15"), NumberStyles.Float, CultureInfo.InvariantCulture, out range))
+                {
+                    // Old shipped default was 10; raise it to 15 unless Hanson picked another value.
+                    if (Math.Abs(range - 10f) < 0.01f) { range = 15f; ini.Write("General", "Range", "15"); }
+                    Range = Math.Max(2f, Math.Min(40f, range));
+                }
 
-                if (!ini.DoesKeyExist("General", "InteractionDistanceFeet")) ini.Write("General", "InteractionDistanceFeet", "5");
+                if (!ini.DoesKeyExist("General", "InteractionDistanceFeet")) ini.Write("General", "InteractionDistanceFeet", "7.5");
                 float feet;
-                if (float.TryParse(ini.ReadString("General", "InteractionDistanceFeet", "5"), NumberStyles.Float, CultureInfo.InvariantCulture, out feet))
+                if (float.TryParse(ini.ReadString("General", "InteractionDistanceFeet", "7.5"), NumberStyles.Float, CultureInfo.InvariantCulture, out feet))
+                {
+                    if (Math.Abs(feet - 5f) < 0.01f) { feet = 7.5f; ini.Write("General", "InteractionDistanceFeet", "7.5"); }
                     InteractionDistance = Math.Max(2f, Math.Min(50f, feet)) * 0.3048f;
+                }
 
                 if (!ini.DoesKeyExist("General", "DisableReplayRecording")) ini.Write("General", "DisableReplayRecording", "false");
                 bool disableReplay;

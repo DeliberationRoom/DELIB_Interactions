@@ -38,6 +38,7 @@ namespace DELIB_Interactions
 
         internal static void Start()
         {
+            Stop();
             _handIcon = LoadTexture(@"plugins\LSPDFR\DELIB_Interactions\hand.png");
             _handIconActive = LoadTexture(@"plugins\LSPDFR\DELIB_Interactions\hand_active.png");
             _handIconFar = LoadTexture(@"plugins\LSPDFR\DELIB_Interactions\hand_far.png");

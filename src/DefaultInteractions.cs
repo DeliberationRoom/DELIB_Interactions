@@ -30,7 +30,7 @@ namespace DELIB_Interactions
             InteractionApi.RegisterVehicleInteraction("K9: Exit Vehicle", delegate(Vehicle v) { return v.Exists() && K9Bridge.PartnerVehicle() == v; }, delegate(Vehicle v) { K9Exit(); });
             InteractionApi.RegisterPedInteraction("K9: Stay", delegate(Ped p) { return K9Bridge.IsPartner(p) && !K9Bridge.IsInVehicle() && !K9Bridge.IsStaying(); }, delegate(Ped p) { K9Toggle(); });
             InteractionApi.RegisterPedInteraction("K9: Follow", delegate(Ped p) { return K9Bridge.IsPartner(p) && !K9Bridge.IsInVehicle() && K9Bridge.IsStaying(); }, delegate(Ped p) { K9Toggle(); });
-            InteractionApi.RegisterPedInteraction("K9: Load into Vehicle", delegate(Ped p) { return K9Bridge.IsPartner(p) && K9Bridge.CanLoadInto(PlayersVehicle()); }, delegate(Ped p) { K9Load(PlayersVehicle()); });
+            InteractionApi.RegisterPedInteraction("K9: Load into Vehicle", delegate(Ped p) { return K9Bridge.IsPartner(p) && K9Bridge.CanLoadInto(K9Bridge.NearestLoadVehicle() ?? PlayersVehicle()); }, delegate(Ped p) { K9Load(K9Bridge.NearestLoadVehicle() ?? PlayersVehicle()); });
             InteractionApi.RegisterPedInteraction("K9: Exit Vehicle", delegate(Ped p) { return K9Bridge.IsPartner(p) && K9Bridge.IsInVehicle(); }, delegate(Ped p) { K9Exit(); });
         }
 
@@ -50,8 +50,8 @@ namespace DELIB_Interactions
 
         private static bool CanK9LoadIntoVehicle(Vehicle v)
         {
-            Vehicle mine = PlayersVehicle();
-            return mine != null && v == mine && K9Bridge.CanLoadInto(v);
+            // From outside or inside: any police vehicle the dog can actually be loaded into.
+            return v != null && v.Exists() && PoliceCheck.IsPoliceVehicle(v) && K9Bridge.CanLoadInto(v);
         }
 
         private const string K9Missing = "~y~DELIB Interactions~w~: needs an up-to-date ~b~DELIB_K9~w~ with a deployed dog.";
@@ -303,25 +303,27 @@ namespace DELIB_Interactions
             if (!TryBeginAction()) return;
             Ped player = Game.LocalPlayer.Character;
             bool pedHandsUp = false, playerAnim = false, playerScenario = false;
+            bool heldPed = false;
             try
             {
                 if (!ValidateTarget(ped, "Search")) return;
                 bool cuffed = PRBridge.IsPedArrested(ped);
 
-                // Hold the ped in place through PR (a ped that is already stopped or arrested is left as is).
-                if (!cuffed && !PRBridge.IsPedStopped(ped)) PRBridge.Stop(ped);
-                GameFiber.Sleep(250);
+                // Do not call PR SetPedAsStopped — that puts the suspect on their knees.
+                // Hold them ourselves: standing, facing away, hands up (or cuffed hands behind the back).
+                try { ped.BlockPermanentEvents = true; heldPed = true; } catch { }
+                try { if (ped.Tasks != null) ped.Tasks.ClearImmediately(); } catch { }
+                try { NativeFunction.Natives.TASK_STAND_STILL(ped, -1); } catch { }
 
                 Func<bool> ok = delegate { return PlayerOk(player) && ped.Exists() && ped.IsAlive && !Anim.PlayerWantsOut(); };
 
-                // Suspect turns away and puts their hands up (a cuffed suspect keeps the cuffed pose).
                 float away = Anim.HeadingTo(player.Position, ped.Position);
-                if (!cuffed)
-                {
-                    try { NativeFunction.Natives.TASK_ACHIEVE_HEADING(ped, away, 1500); } catch { }
-                    if (!Anim.Wait(1000, ok)) { Game.DisplayNotification("~y~Search~w~: cancelled."); return; }
+                try { NativeFunction.Natives.TASK_ACHIEVE_HEADING(ped, away, 1500); } catch { }
+                if (!Anim.Wait(800, ok)) { Game.DisplayNotification("~y~Search~w~: cancelled."); return; }
+                if (cuffed)
+                    Anim.Play(ped, CuffDict, "idle", -1, Anim.UpperBodyLoop); // hands behind the back, still standing
+                else
                     pedHandsUp = Anim.Play(ped, HandsUpDict, "idle_a", -1, Anim.Loop, 2f, -2f);
-                }
 
                 // Officer steps in behind the suspect and frisks them.
                 Vector3 behind = ped.GetOffsetPosition(new Vector3(0f, -0.8f, 0f));
@@ -364,6 +366,15 @@ namespace DELIB_Interactions
                 if (playerAnim) Anim.Stop(player, FriskDict, "player_search");
                 if (playerScenario) { try { if (player.Exists()) player.Tasks.Clear(); } catch { } }
                 if (pedHandsUp) Anim.Stop(ped, HandsUpDict, "idle_a");
+                try
+                {
+                    if (ped != null && ped.Exists() && heldPed && !PRBridge.IsPedArrested(ped))
+                    {
+                        ped.BlockPermanentEvents = false;
+                        if (ped.Tasks != null) ped.Tasks.Clear();
+                    }
+                }
+                catch { }
                 EndAction();
             }
         }

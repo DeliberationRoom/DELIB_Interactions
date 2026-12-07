@@ -81,6 +81,7 @@ namespace DELIB_Interactions
         private static Func<Vehicle, bool> _loadInto;
         private static Func<bool> _exitVehicle;
         private static Func<bool> _toggleStayFollow;
+        private static Func<Vehicle> _nearestLoad;
 
         private static bool ResolveV2()
         {
@@ -100,6 +101,7 @@ namespace DELIB_Interactions
                 MethodInfo li = api.GetMethod("LoadIntoVehicle", F, null, new[] { typeof(Vehicle) }, null);
                 MethodInfo ex = api.GetMethod("ExitVehicle", F, null, Type.EmptyTypes, null);
                 MethodInfo tg = api.GetMethod("ToggleStayFollow", F, null, Type.EmptyTypes, null);
+                MethodInfo nv = api.GetMethod("FindNearestLoadVehicle", F, null, Type.EmptyTypes, null);
                 if (gp == null || iv == null || gv == null || st == null || cl == null || li == null || ex == null || tg == null)
                 {
                     Game.LogTrivial("[DELIB_Interactions] DELIB_K9 has no vehicle/stay API (update DELIB_K9); K9 vehicle options hidden.");
@@ -113,6 +115,7 @@ namespace DELIB_Interactions
                 _exitVehicle = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), ex);
                 _toggleStayFollow = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), tg);
                 _getPartner = (Func<Ped>)Delegate.CreateDelegate(typeof(Func<Ped>), gp);
+                if (nv != null) _nearestLoad = (Func<Vehicle>)Delegate.CreateDelegate(typeof(Func<Vehicle>), nv);
                 return true;
             }
             catch (Exception e)
@@ -139,6 +142,12 @@ namespace DELIB_Interactions
         internal static bool IsInVehicle() { if (!ResolveV2()) return false; try { return _isInVehicle(); } catch { return false; } }
         internal static Vehicle PartnerVehicle() { if (!ResolveV2()) return null; try { return _getVehicle(); } catch { return null; } }
         internal static bool IsStaying() { if (!ResolveV2()) return false; try { return _isStaying(); } catch { return false; } }
+        internal static Vehicle NearestLoadVehicle()
+        {
+            if (!ResolveV2() || _nearestLoad == null) return null;
+            try { Vehicle v = _nearestLoad(); return v != null && v.Exists() ? v : null; } catch { return null; }
+        }
+
         internal static bool CanLoadInto(Vehicle v) { if (!ResolveV2() || v == null || !v.Exists()) return false; try { return _canLoadInto(v); } catch { return false; } }
 
         /// <summary>null when DELIB_K9 (v2) isn't available.</summary>

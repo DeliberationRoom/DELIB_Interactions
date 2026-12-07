@@ -8,6 +8,27 @@ namespace DELIB_Interactions
     {
         public override void Initialize()
         {
+            StartSession();
+        }
+
+        /// <summary>
+        /// LSPDFR calls this on a later on-duty (after Finally) instead of creating a new plugin
+        /// instance. The default implementation is empty, which is why we stayed dead until ReloadAllPlugins.
+        /// </summary>
+        public override void InitializeAgain()
+        {
+            StartSession();
+        }
+
+        public override void Finally()
+        {
+            StopSession();
+            Game.LogTrivial("[DELIB_Interactions] unloaded.");
+        }
+
+        private static void StartSession()
+        {
+            StopSession();
             Config.Load();
             DefaultInteractions.Register();
             InteractionEngine.Start();
@@ -16,12 +37,12 @@ namespace DELIB_Interactions
                 " loaded. Hold " + Config.InteractionKey + " to interact.");
         }
 
-        public override void Finally()
+        private static void StopSession()
         {
-            Loadout.Stop();
-            InteractionEngine.Stop();
-            DefaultInteractions.Cleanup();
-            Game.LogTrivial("[DELIB_Interactions] unloaded.");
+            try { Loadout.Stop(); } catch { }
+            try { InteractionEngine.Stop(); } catch { }
+            try { DefaultInteractions.Cleanup(); } catch { }
+            InteractionApi.ClearAll();
         }
 
         [ConsoleCommand("Gives the DELIB_Interactions duty loadout now (if enabled in the INI).")]

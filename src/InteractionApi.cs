@@ -85,6 +85,16 @@ namespace DELIB_Interactions
             return false;
         }
 
+        /// <summary>Drops every registered option so a later Initialize() can register again without duplicates.</summary>
+        internal static void ClearAll()
+        {
+            lock (Sync)
+            {
+                PedEntries.Clear();
+                VehicleEntries.Clear();
+            }
+        }
+
         internal static List<InteractionOption> GetPedOptions(Ped ped)
         {
             var result = new List<InteractionOption>();
