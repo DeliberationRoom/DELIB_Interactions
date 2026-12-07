@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using LSPD_First_Response.Mod.API;
 using Rage;
 using Rage.Native;
@@ -8,8 +9,9 @@ namespace DELIB_Interactions
 {
     /// <summary>
     /// Duty loadout: gives the configured weapons when the player goes on duty and again after a
-    /// respawn while on duty. Never removes weapons and only tops ammo up to the configured amount.
-    /// Settings: DELIB_Interactions.ini [Loadout].
+    /// respawn while on duty. LSPDFR applies its own inventory around the same time and can wipe
+    /// weapons we just gave, so we verify and re-give for a short window afterwards.
+    /// Never removes weapons. Settings: DELIB_Interactions.ini [Loadout].
     /// </summary>
     internal static class Loadout
     {
@@ -17,19 +19,27 @@ namespace DELIB_Interactions
         private static bool _onDuty;
         private static bool _pending;
         private static uint _giveAt;
+        private static uint _verifyUntil;
+        private static uint _lastEnsure;
         private static bool _wasDown;
         private static uint _lastHandle;
         private static GameFiber _fiber;
+        private const int VerifyWindowMs = 25000;
 
         internal static void Start()
         {
             _running = true;
+            _onDuty = true; // LSPDFR only loads this plugin while going on duty.
             try
             {
                 Functions.OnOnDutyStateChanged += OnDutyChanged;
                 Functions.PlayerWentOnDutyFinishedSelection += OnFinishedSelection;
             }
             catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] loadout: event hookup failed: " + ex.Message); }
+            // Plugins are created after "Player went on duty", so the events above may already
+            // have fired. Always schedule a give, then verify/re-give for a few seconds in case
+            // LSPDFR or another plugin applies its inventory afterwards.
+            Schedule(4000);
             _fiber = GameFiber.StartNew(Watch, "DELIB_Interactions loadout");
         }
 
@@ -52,16 +62,17 @@ namespace DELIB_Interactions
         private static void OnFinishedSelection()
         {
             _onDuty = true;
-            Schedule(1500); // after LSPDFR has applied its own inventory
+            Schedule(2000); // after LSPDFR has applied its own inventory, then we verify
         }
 
         private static void Schedule(uint delayMs)
         {
             _giveAt = Game.GameTime + delayMs;
             _pending = true;
+            _verifyUntil = _giveAt + (uint)VerifyWindowMs;
         }
 
-        /// <summary>Console command helper: give the loadout right now.</summary>
+        /// <summary>Console command helper: give the loadout right now and re-verify for a few seconds.</summary>
         internal static void GiveNowFromConsole()
         {
             _onDuty = true;
@@ -79,7 +90,7 @@ namespace DELIB_Interactions
                     Ped player = Game.LocalPlayer.Character;
                     if (player == null || !player.Exists()) continue;
 
-                    // The player ped is replaced or revived on respawn / hospital / bust.
+                    // The player ped is replaced or revived on respawn / hospital / bust / outfit swap.
                     if (_lastHandle != 0 && player.Handle.Value != _lastHandle) Schedule(2000);
                     _lastHandle = player.Handle.Value;
 
@@ -91,10 +102,18 @@ namespace DELIB_Interactions
                         Schedule(2000);
                     }
 
-                    if (_pending && Game.GameTime >= _giveAt && !down && !ScreenBusy())
+                    if (down || ScreenBusy()) continue;
+
+                    if (_pending && Game.GameTime >= _giveAt)
                     {
                         _pending = false;
-                        GiveAll(player);
+                        EnsureAll(player, true);
+                        _lastEnsure = Game.GameTime;
+                    }
+                    else if (Game.GameTime < _verifyUntil && Game.GameTime - _lastEnsure >= 2000)
+                    {
+                        _lastEnsure = Game.GameTime;
+                        EnsureAll(player, false);
                     }
                 }
                 catch (System.Threading.ThreadAbortException) { throw; }
@@ -118,42 +137,114 @@ namespace DELIB_Interactions
             catch { return false; }
         }
 
-        private static void GiveAll(Ped player)
+        private static bool HasWeapon(Ped player, uint hash)
         {
-            int given = 0, toppedUp = 0;
+            try { return NativeFunction.Natives.HAS_PED_GOT_WEAPON<bool>(player, hash, false); }
+            catch { return false; }
+        }
+
+        private static bool LoadWeaponAsset(uint hash)
+        {
+            try
+            {
+                if (NativeFunction.Natives.HAS_WEAPON_ASSET_LOADED<bool>(hash)) return true;
+                NativeFunction.Natives.REQUEST_WEAPON_ASSET(hash, 31, 0);
+                uint deadline = Game.GameTime + 2500;
+                while (Game.GameTime < deadline)
+                {
+                    if (NativeFunction.Natives.HAS_WEAPON_ASSET_LOADED<bool>(hash)) return true;
+                    GameFiber.Yield();
+                }
+            }
+            catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] loadout: REQUEST_WEAPON_ASSET failed: " + ex.Message); }
+            return false;
+        }
+
+        /// <summary>Give or top up one weapon. Returns true if the ped has it afterwards.</summary>
+        private static bool EnsureWeapon(Ped player, string name, int ammo, StringBuilder detail, ref int given, ref int toppedUp, ref int failed)
+        {
+            uint hash = Game.GetHashKey(name);
+            if (!NativeFunction.Natives.IS_WEAPON_VALID<bool>(hash))
+            {
+                detail.Append(name).Append("=invalid; ");
+                failed++;
+                Game.LogTrivial("[DELIB_Interactions] loadout: unknown weapon '" + name + "', skipped.");
+                return false;
+            }
+
+            // Melee (nightstick, flashlight) often fails to appear if given with 0 ammo.
+            int giveAmmo = Math.Max(ammo, 1);
+            bool had = HasWeapon(player, hash);
+            if (!had)
+            {
+                LoadWeaponAsset(hash);
+                NativeFunction.Natives.GIVE_WEAPON_TO_PED(player, hash, giveAmmo, false, false);
+                GameFiber.Yield();
+                if (!HasWeapon(player, hash))
+                {
+                    // Second try through the RAGE inventory API.
+                    try { player.Inventory.GiveNewWeapon(new WeaponAsset(name), (short)Math.Min(giveAmmo, short.MaxValue), false); }
+                    catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] loadout: GiveNewWeapon " + name + " failed: " + ex.Message); }
+                    GameFiber.Yield();
+                }
+                if (HasWeapon(player, hash))
+                {
+                    given++;
+                    detail.Append(name).Append("=gave; ");
+                }
+                else
+                {
+                    failed++;
+                    detail.Append(name).Append("=FAILED; ");
+                    Game.LogTrivial("[DELIB_Interactions] loadout: gave " + name + " but the ped still doesn't have it.");
+                    return false;
+                }
+            }
+            else if (ammo > 0)
+            {
+                int current = 0;
+                try { current = NativeFunction.Natives.GET_AMMO_IN_PED_WEAPON<int>(player, hash); } catch { }
+                if (current < ammo)
+                {
+                    NativeFunction.Natives.SET_PED_AMMO(player, hash, ammo);
+                    toppedUp++;
+                    detail.Append(name).Append("=ammo ").Append(current).Append("->").Append(ammo).Append("; ");
+                }
+                else detail.Append(name).Append("=already had; ");
+            }
+            else detail.Append(name).Append("=already had; ");
+
+            AddFlashlight(player, name, hash);
+            return true;
+        }
+
+        private static void EnsureAll(Ped player, bool announce)
+        {
+            int given = 0, toppedUp = 0, failed = 0, ok = 0;
+            var detail = new StringBuilder();
             foreach (KeyValuePair<string, int> entry in Config.LoadoutWeapons)
             {
                 try
                 {
-                    uint hash = Game.GetHashKey(entry.Key);
-                    if (!NativeFunction.Natives.IS_WEAPON_VALID<bool>(hash))
-                    {
-                        Game.LogTrivial("[DELIB_Interactions] loadout: unknown weapon '" + entry.Key + "', skipped.");
-                        continue;
-                    }
-                    int ammo = entry.Value;
-                    bool has = NativeFunction.Natives.HAS_PED_GOT_WEAPON<bool>(player, hash, false);
-                    if (!has)
-                    {
-                        NativeFunction.Natives.GIVE_WEAPON_TO_PED(player, hash, ammo, false, false);
-                        given++;
-                    }
-                    else if (ammo > 0)
-                    {
-                        int current = NativeFunction.Natives.GET_AMMO_IN_PED_WEAPON<int>(player, hash);
-                        if (current < ammo)
-                        {
-                            NativeFunction.Natives.SET_PED_AMMO(player, hash, ammo);
-                            toppedUp++;
-                        }
-                    }
-                    AddFlashlight(player, entry.Key, hash);
+                    if (EnsureWeapon(player, entry.Key, entry.Value, detail, ref given, ref toppedUp, ref failed)) ok++;
                 }
                 catch (System.Threading.ThreadAbortException) { throw; }
-                catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] loadout: '" + entry.Key + "' failed: " + ex.Message); }
+                catch (Exception ex)
+                {
+                    failed++;
+                    Game.LogTrivial("[DELIB_Interactions] loadout: '" + entry.Key + "' failed: " + ex.Message);
+                }
             }
-            Game.LogTrivial("[DELIB_Interactions] duty loadout applied: " + given + " given, " + toppedUp + " ammo topped up.");
-            if (given > 0 || toppedUp > 0) Game.DisplayNotification("~b~DELIB Interactions~w~: duty loadout equipped.");
+            int total = Config.LoadoutWeapons.Count;
+            Game.LogTrivial("[DELIB_Interactions] duty loadout: " + ok + "/" + total + " present, " + given + " given, " +
+                toppedUp + " ammo topped up, " + failed + " failed. " + detail);
+
+            if (!announce && given == 0 && toppedUp == 0) return;
+            if (failed == 0 && ok == total)
+                Game.DisplayNotification("~b~DELIB Interactions~w~: duty loadout equipped (" + ok + " weapons).");
+            else if (given > 0 || announce)
+                Game.DisplayNotification("~y~DELIB Interactions~w~: duty loadout " + ok + "/" + total +
+                    " weapons present" + (failed > 0 ? " (" + failed + " missing)." : "."));
         }
 
         private static void AddFlashlight(Ped player, string name, uint weaponHash)
