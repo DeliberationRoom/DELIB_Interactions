@@ -81,6 +81,76 @@ namespace DELIB_Interactions
             catch (Exception ex) { Log("GetPedSearchItems", ex); return null; }
         }
 
+        /// <summary>True if PR (or LSPDFR) is escorting/grabbing the ped.</summary>
+        internal static bool IsPedGrabbed(Ped ped)
+        {
+            if (ped == null || !ped.Exists()) return false;
+            try { if (Functions.IsPedBeingGrabbed(ped)) return true; } catch { }
+            if (!IsLoaded()) return false;
+            try { return PrIsPedGrabbed(ped); }
+            catch (Exception ex) { Log("IsPedGrabbed", ex); return false; }
+        }
+
+        /// <summary>
+        /// Asks PR to uncuff the ped (PR internal: PedStopController.AsStoppedPed(ped).Uncuff(officer)).
+        /// PR has no public uncuff API, so this uses reflection and may break on a PR update.
+        /// </summary>
+        internal static bool Uncuff(Ped ped, Ped officer)
+        {
+            if (!IsLoaded() || ped == null || !ped.Exists()) return false;
+            try { return PrUncuff(ped, officer); }
+            catch (Exception ex) { Log("Uncuff", ex); return false; }
+        }
+
+        /// <summary>PR's vehicle search contents, or null if PR could not be queried.</summary>
+        internal static List<FoundItem> GetVehicleSearchItems(Vehicle vehicle)
+        {
+            if (!IsLoaded() || vehicle == null || !vehicle.Exists()) return null;
+            try { return PrGetVehicleSearchItems(vehicle); }
+            catch (Exception ex) { Log("GetVehicleSearchItems", ex); return null; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool PrIsPedGrabbed(Ped ped) { return PolicingRedefined.API.PedAPI.IsPedGrabbed(ped); }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool PrUncuff(Ped ped, Ped officer)
+        {
+            var asm = typeof(PolicingRedefined.API.PedAPI).Assembly;
+            var controller = asm.GetType("PolicingRedefined.Interaction.Modules.PedStop.PedStopController", false);
+            if (controller == null) return false;
+            var asStopped = controller.GetMethod("AsStoppedPed",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static,
+                null, new[] { typeof(Ped) }, null);
+            if (asStopped == null) return false;
+            object stopped = asStopped.Invoke(null, new object[] { ped });
+            if (stopped == null) return false;
+            var uncuff = stopped.GetType().GetMethod("Uncuff",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance,
+                null, new[] { typeof(Ped) }, null);
+            if (uncuff == null) return false;
+            uncuff.Invoke(stopped, new object[] { officer });
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static List<FoundItem> PrGetVehicleSearchItems(Vehicle vehicle)
+        {
+            var result = new List<FoundItem>();
+            var items = PolicingRedefined.API.SearchItemsAPI.GetVehicleSearchItems(vehicle);
+            if (items == null) return result;
+            foreach (var item in items)
+            {
+                if (item == null || string.IsNullOrWhiteSpace(item.Value)) continue;
+                result.Add(new FoundItem
+                {
+                    Name = item.Value.Trim(),
+                    IsWeapon = item is PolicingRedefined.Interaction.Assets.WeaponItem
+                });
+            }
+            return result;
+        }
+
         internal struct FoundItem
         {
             internal string Name;

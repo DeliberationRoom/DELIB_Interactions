@@ -18,6 +18,7 @@ namespace DELIB_Interactions
         public override void Finally()
         {
             InteractionEngine.Stop();
+            DefaultInteractions.Cleanup();
             Game.LogTrivial("[DELIB_Interactions] unloaded.");
         }
 

@@ -25,6 +25,8 @@ namespace DELIB_Interactions
         private static readonly object Sync = new object();
         private static bool _running;
         private static GameFiber _fiber;
+        private static GameFiber _actionFiber;
+        private static uint _lastBusyNotice;
         private static bool _active;
         private static List<InteractionDot> _snapshot = new List<InteractionDot>();
         private static PointF _cursor;
@@ -59,7 +61,27 @@ namespace DELIB_Interactions
             _running = false;
             _active = false;
             Game.RawFrameRender -= Render;
-            if (_fiber != null) { _fiber.Abort(); _fiber = null; }
+            GameFiber action = _actionFiber;
+            _actionFiber = null;
+            try { if (action != null && action.IsAlive) action.Abort(); } catch { }
+            GameFiber main = _fiber;
+            _fiber = null;
+            try { if (main != null && main.IsAlive) main.Abort(); } catch { }
+        }
+
+        /// <summary>Don't take over the interaction key while the console, pause menu, a cutscene or the phone is up.</summary>
+        private static bool IsUiBlocked()
+        {
+            try
+            {
+                if (Game.Console.IsOpen || Game.IsPaused) return true;
+                if (NativeFunction.Natives.IS_PAUSE_MENU_ACTIVE<bool>()) return true;
+                if (NativeFunction.Natives.IS_CUTSCENE_PLAYING<bool>() || NativeFunction.Natives.IS_CUTSCENE_ACTIVE<bool>()) return true;
+                Ped player = Game.LocalPlayer.Character;
+                if (player != null && player.Exists() && NativeFunction.Natives.IS_PED_RUNNING_MOBILE_PHONE_TASK<bool>(player)) return true;
+            }
+            catch { }
+            return false;
         }
 
         private sealed class Candidate
@@ -76,7 +98,7 @@ namespace DELIB_Interactions
 
             while (_running)
             {
-                if (!Game.IsKeyDownRightNow(Config.InteractionKey))
+                if (!Game.IsKeyDownRightNow(Config.InteractionKey) || IsUiBlocked())
                 {
                     if (_active)
                     {
@@ -277,14 +299,27 @@ namespace DELIB_Interactions
                 if (clicked && focused.HoveredOption >= 0)
                 {
                     InteractionOption option = dotCandidates[focusIndex].Options[focused.HoveredOption];
-                    GameFiber.StartNew(delegate
+                    if (_actionFiber != null && _actionFiber.IsAlive)
                     {
-                        try { option.Execute(); }
-                        catch (Exception ex)
+                        // One action at a time: ignore double-clicks and clicks during a running action.
+                        if (Game.GameTime - _lastBusyNotice > 1500)
                         {
-                            Game.LogTrivial("[DELIB_Interactions] option '" + option.Label + "' failed: " + ex);
+                            _lastBusyNotice = Game.GameTime;
+                            Game.DisplaySubtitle("~y~Finishing the current action...", 1200);
                         }
-                    }, "DELIB_Interactions action");
+                    }
+                    else
+                    {
+                        _actionFiber = GameFiber.StartNew(delegate
+                        {
+                            try { option.Execute(); }
+                            catch (System.Threading.ThreadAbortException) { }
+                            catch (Exception ex)
+                            {
+                                Game.LogTrivial("[DELIB_Interactions] option '" + option.Label + "' failed: " + ex);
+                            }
+                        }, "DELIB_Interactions action");
+                    }
                 }
             }
 
