@@ -184,6 +184,10 @@ namespace DELIB_Interactions
         private static Func<bool> _recall;
         private static Func<float, bool> _sniffNearest;
         private static Func<bool, bool> _pickSniff;
+        private static Func<bool> _beginLookSniff;
+        private static Func<bool> _isTargeting;
+        private static Func<bool> _isDrugPartner;
+        private static bool _isTargetingTried;
 
         internal const int CapTrack = 1;
         internal const int CapSend = 2;
@@ -205,6 +209,12 @@ namespace DELIB_Interactions
                 MethodInfo rc = api.GetMethod("Recall", F, null, Type.EmptyTypes, null);
                 MethodInfo sn = api.GetMethod("SniffNearest", F, null, new[] { typeof(float) }, null);
                 MethodInfo pk = api.GetMethod("PickSniffTarget", F, null, new[] { typeof(bool) }, null);
+                MethodInfo look = api.GetMethod("BeginLookSniff", F, null, Type.EmptyTypes, null);
+                MethodInfo tg = api.GetMethod("IsTargeting", F, null, Type.EmptyTypes, null);
+                MethodInfo drug = api.GetMethod("IsDrugPartner", F, null, Type.EmptyTypes, null);
+                if (look != null) _beginLookSniff = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), look);
+                if (tg != null) _isTargeting = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), tg);
+                if (drug != null) _isDrugPartner = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), drug);
                 if (cap == null || tr == null || se == null || rc == null || sn == null || pk == null)
                 {
                     Game.LogTrivial("[DELIB_Interactions] DELIB_K9 has no v3 API (update DELIB_K9); self-menu K9 extras limited.");
@@ -238,6 +248,50 @@ namespace DELIB_Interactions
 
         internal static bool? SniffNearest(float range) { if (!ResolveV3()) return null; try { return _sniffNearest(range); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 SniffNearest failed: " + e); return false; } }
         internal static bool? PickSniff(bool vehicle) { if (!ResolveV3()) return null; try { return _pickSniff(vehicle); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 PickSniff failed: " + e); return false; } }
+
+        internal static bool HasLookSniff { get { ResolveV3(); return _beginLookSniff != null; } }
+
+        /// <summary>True when the linked K9 is the Labrador drug dog. False if K9 is missing, a bite dog, or the API is old.</summary>
+        internal static bool IsDrugPartner()
+        {
+            try
+            {
+                if (!Resolve()) return false;
+                if (_isDrugPartner == null)
+                {
+                    Type api = _canSniff.Method.DeclaringType;
+                    MethodInfo drug = api.GetMethod("IsDrugPartner", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
+                    if (drug == null) return false;
+                    _isDrugPartner = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), drug);
+                }
+                return _isDrugPartner();
+            }
+            catch { return false; }
+        }
+
+        internal static bool? BeginLookSniff()
+        {
+            if (!ResolveV3()) return null;
+            if (_beginLookSniff == null) return false;
+            try { return _beginLookSniff(); }
+            catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 BeginLookSniff failed: " + e); return false; }
+        }
+
+        internal static bool IsTargeting()
+        {
+            try
+            {
+                if (_isTargeting != null) return _isTargeting();
+                if (_isTargetingTried || !Resolve()) return false;
+                _isTargetingTried = true;
+                Type api = _canSniff.Method.DeclaringType;
+                MethodInfo tg = api.GetMethod("IsTargeting", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null, Type.EmptyTypes, null);
+                if (tg == null) return false;
+                _isTargeting = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), tg);
+                return _isTargeting();
+            }
+            catch { return false; }
+        }
         internal static bool? Track(Ped target) { if (!ResolveV3()) return null; try { return _track(target); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 Track failed: " + e); return false; } }
         internal static bool? Send(Ped target) { if (!ResolveV3()) return null; try { return _send(target); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 Send failed: " + e); return false; } }
         internal static bool? Recall() { if (!ResolveV3()) return null; try { return _recall(); } catch (Exception e) { Game.LogTrivial("[DELIB_Interactions] K9 Recall failed: " + e); return false; } }

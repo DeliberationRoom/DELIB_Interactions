@@ -19,6 +19,7 @@ namespace DELIB_Interactions
             internal bool Header;
             internal string Page;   // open this page when clicked
             internal Action Run;    // or run this (on the action fiber)
+            internal bool DismissMenu; // close self/world menus first (look-at sniff needs the camera)
         }
 
         private sealed class SelfSnapshot
@@ -42,12 +43,24 @@ namespace DELIB_Interactions
         private static bool _selfWasMouseDown;
         private static uint _selfLastHint;
 
+        private static bool _holdUntilKeysUp;
+
         private static void SelfClose()
         {
             _selfActive = false;
             _selfPage = PageRoot;
             _selfItems = new List<SelfItem>();
             lock (Sync) { _selfSnap = null; }
+        }
+
+        /// <summary>Close both menus and ignore LAlt until the keys are released, so a look-at picker can use the camera.</summary>
+        internal static void DismissForOutsideAction()
+        {
+            SelfClose();
+            _active = false;
+            _focusedEntity = null;
+            lock (Sync) { _snapshot = new List<InteractionDot>(); }
+            _holdUntilKeysUp = true;
         }
 
         private static void SelfFrame(Ped player)
@@ -122,6 +135,7 @@ namespace DELIB_Interactions
                 }
                 else if (item.Run != null)
                 {
+                    if (item.DismissMenu) DismissForOutsideAction();
                     RunSelfAction(item);
                 }
             }
@@ -268,26 +282,26 @@ namespace DELIB_Interactions
                 });
             }
 
-            bool canSniffNow = deployed && !inVehicle && v3;
-            string sniffNote = !v3 ? " (update K9)" : (inVehicle ? " (in vehicle)" : "");
-            items.Add(new SelfItem
+            // Sniff is drug-dog only: hide the rows entirely for a bite K9 (do not grey them out).
+            if (K9Bridge.IsDrugPartner())
             {
-                Label = "Sniff Nearest" + sniffNote,
-                Enabled = canSniffNow,
-                Run = delegate { if (K9Bridge.SniffNearest(Math.Max(Config.Range, 8f)) == null) Game.DisplayNotification(DefaultInteractions.K9MissingText); }
-            });
-            items.Add(new SelfItem
-            {
-                Label = "Sniff: Pick Ped" + sniffNote,
-                Enabled = canSniffNow,
-                Run = delegate { if (K9Bridge.PickSniff(false) == null) Game.DisplayNotification(DefaultInteractions.K9MissingText); }
-            });
-            items.Add(new SelfItem
-            {
-                Label = "Sniff: Pick Vehicle" + sniffNote,
-                Enabled = canSniffNow,
-                Run = delegate { if (K9Bridge.PickSniff(true) == null) Game.DisplayNotification(DefaultInteractions.K9MissingText); }
-            });
+                bool canSniffNow = !inVehicle && v3;
+                string sniffNote = !v3 ? " (update K9)" : (inVehicle ? " (in vehicle)" : "");
+                items.Add(new SelfItem
+                {
+                    Label = "Sniff nearest" + sniffNote,
+                    Enabled = canSniffNow,
+                    Run = delegate { if (K9Bridge.SniffNearest(Math.Max(Config.Range, 8f)) == null) Game.DisplayNotification(DefaultInteractions.K9MissingText); }
+                });
+                bool canLook = canSniffNow && K9Bridge.HasLookSniff;
+                items.Add(new SelfItem
+                {
+                    Label = (v3 && !K9Bridge.HasLookSniff) ? "Sniff what I'm looking at (update K9)" : ("Sniff what I'm looking at" + sniffNote),
+                    Enabled = canLook,
+                    DismissMenu = true,
+                    Run = delegate { if (K9Bridge.BeginLookSniff() == null) Game.DisplayNotification(DefaultInteractions.K9MissingText); }
+                });
+            }
 
             // Not built yet: always listed, greyed until DELIB_K9 reports the capability.
             bool trackOk = deployed && (caps & K9Bridge.CapTrack) != 0;

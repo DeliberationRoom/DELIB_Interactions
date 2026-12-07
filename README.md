@@ -20,7 +20,7 @@ hand icon. Hover a hand to expand its context menu and click an option to run it
 ## Self menu (Left Shift + Left Alt)
 
 Hold **Left Shift + Left Alt** for the SELF menu: same third-eye look, anchored on you. Release Alt to close.
-Top level: **K9** and **Equipment**. K9: Stay/Follow, Load/Exit Vehicle, Sniff Nearest, Sniff: Pick Ped/Vehicle,
+Top level: **K9** and **Equipment**. K9: Stay/Follow, Load/Exit Vehicle, Sniff nearest, Sniff what I'm looking at (no weapon aim; highlight then Enter),
 and Track / Send-Attack / Recall (greyed "coming soon" until DELIB_K9 reports the capability). Equipment: Refill Duty
 Loadout, Toggle Flashlight Attachment. Without DELIB_K9 the K9 entry reads "K9 not available". While it is open,
 sprint, attack, aim, look and the weapon wheel are suppressed, and the world menu does not open.

@@ -81,6 +81,8 @@ namespace DELIB_Interactions
                 if (NativeFunction.Natives.IS_CUTSCENE_PLAYING<bool>() || NativeFunction.Natives.IS_CUTSCENE_ACTIVE<bool>()) return true;
                 Ped player = Game.LocalPlayer.Character;
                 if (player != null && player.Exists() && NativeFunction.Natives.IS_PED_RUNNING_MOBILE_PHONE_TASK<bool>(player)) return true;
+                // Look-at sniff (and bite targeting) need the camera; don't open a world/self menu over them.
+                if (K9Bridge.IsTargeting()) return true;
             }
             catch { }
             return false;
@@ -107,6 +109,23 @@ namespace DELIB_Interactions
 
             while (_running)
             {
+                if (_holdUntilKeysUp)
+                {
+                    if (!Game.IsKeyDownRightNow(Config.InteractionKey) && !IsSelfModifierDown())
+                        _holdUntilKeysUp = false;
+                    else
+                    {
+                        if (_selfActive) SelfClose();
+                        if (_active)
+                        {
+                            _active = false;
+                            _focusedEntity = null;
+                            lock (Sync) { _snapshot = new List<InteractionDot>(); }
+                        }
+                        GameFiber.Yield();
+                        continue;
+                    }
+                }
                 bool altDown = Game.IsKeyDownRightNow(Config.InteractionKey);
                 Mode want = Mode.None;
                 if (altDown && !IsUiBlocked())
