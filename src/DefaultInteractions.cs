@@ -10,8 +10,8 @@ namespace DELIB_Interactions
 
         internal static void Register()
         {
-            InteractionApi.RegisterPedInteraction("Arrest", IsAlive, Arrest);
-            InteractionApi.RegisterPedInteraction("Search", IsAlive, Search);
+            InteractionApi.RegisterPedInteraction("Arrest", CanArrest, Arrest);
+            InteractionApi.RegisterPedInteraction("Search", CanSearch, Search);
             InteractionApi.RegisterPedInteraction("Grab", CanGrab, Grab);
             InteractionApi.RegisterPedInteraction("Release", IsGrabbed, ReleaseGrab);
             InteractionApi.RegisterVehicleInteraction("Toggle Trunk", NotOccupiedByPlayer, delegate(Vehicle v) { ToggleDoor(v, 5); });
@@ -27,37 +27,150 @@ namespace DELIB_Interactions
         private static bool IsGrabbed(Ped ped) { return _grabbedPed != null && _grabbedPed.Exists() && ped == _grabbedPed; }
         private static bool CanGrab(Ped ped) { return IsAlive(ped) && !IsGrabbed(ped); }
 
+        // Arrest / Search go through Policing Redefined so PR and LSPDFR treat the ped as
+        // properly arrested (escort, place in vehicle, transport/jail) and the search shows
+        // PR's real generated items.
+        private static readonly object ActionLock = new object();
+        private static bool _actionBusy;
+        private const float DistanceTolerance = 0.75f; // metres on top of InteractionDistance
+
+        private static bool IsNotPlayer(Ped ped)
+        {
+            Ped player = Game.LocalPlayer.Character;
+            return player == null || !player.Exists() || ped != player;
+        }
+
+        private static bool CanArrest(Ped ped)
+        {
+            return IsAlive(ped) && IsNotPlayer(ped) && !PRBridge.IsPedArrested(ped);
+        }
+
+        private static bool CanSearch(Ped ped)
+        {
+            return IsAlive(ped) && IsNotPlayer(ped);
+        }
+
+        private static bool TryBeginAction()
+        {
+            lock (ActionLock)
+            {
+                if (_actionBusy) return false;
+                _actionBusy = true;
+                return true;
+            }
+        }
+
+        private static void EndAction()
+        {
+            lock (ActionLock) { _actionBusy = false; }
+        }
+
+        /// <summary>Shared guards. Returns false (after notifying) if the action must not run.</summary>
+        private static bool ValidateTarget(Ped ped, string action)
+        {
+            if (!PRBridge.IsLoaded())
+            {
+                Game.DisplayNotification("~r~DELIB Interactions~w~: " + action + " needs ~b~Policing Redefined~w~, which isn't loaded.");
+                return false;
+            }
+            if (ped == null || !ped.Exists() || ped.IsDead || !ped.IsHuman || !IsNotPlayer(ped)) return false;
+            Ped player = Game.LocalPlayer.Character;
+            if (player == null || !player.Exists() || player.IsDead) return false;
+            if (player.IsInAnyVehicle(false))
+            {
+                Game.DisplayNotification("~y~DELIB Interactions~w~: get out of the vehicle to " + action.ToLowerInvariant() + ".");
+                return false;
+            }
+            float max = Config.InteractionDistance + DistanceTolerance;
+            if (ped.Position.DistanceTo(player.Position) > max)
+            {
+                Game.DisplayNotification("~y~DELIB Interactions~w~: move closer to " + action.ToLowerInvariant() + " this person.");
+                return false;
+            }
+            return true;
+        }
+
         private static void Arrest(Ped ped)
         {
-            if (!ped.Exists() || ped.IsDead) return;
+            if (!TryBeginAction()) return;
             try
             {
-                ped.BlockPermanentEvents = true;
-                if (ped.Tasks != null) ped.Tasks.ClearImmediately();
-                NativeFunction.Natives.REQUEST_ANIM_DICT("mp_arresting");
-                uint deadline = Game.GameTime + 2000;
-                while (!NativeFunction.Natives.HAS_ANIM_DICT_LOADED<bool>("mp_arresting") && Game.GameTime < deadline)
-                    GameFiber.Yield();
-                NativeFunction.Natives.SET_ENABLE_HANDCUFFS(ped, true);
-                NativeFunction.Natives.TASK_PLAY_ANIM(ped, "mp_arresting", "idle", 8f, -8f, -1, 49, 0f, false, false, false);
-                Game.DisplayNotification("~b~DELIB Interactions~w~: suspect cuffed.");
+                if (!ValidateTarget(ped, "Arrest")) return;
+                if (PRBridge.IsPedArrested(ped))
+                {
+                    Game.DisplayNotification("~y~DELIB Interactions~w~: this person is already under arrest.");
+                    return;
+                }
+
+                // Never hand PR a ped we are still holding with Grab.
+                if (IsGrabbed(ped)) ReleaseGrab(ped);
+
+                if (!PRBridge.Arrest(ped))
+                {
+                    Game.DisplayNotification("~r~DELIB Interactions~w~: Policing Redefined refused the arrest. See RagePluginHook.log.");
+                    return;
+                }
+
+                // PR plays its own cuffing animation; give it a moment, then confirm.
+                uint deadline = Game.GameTime + 6000;
+                while (Game.GameTime < deadline && ped.Exists() && !PRBridge.IsPedArrested(ped))
+                    GameFiber.Sleep(100);
+
+                if (ped.Exists() && PRBridge.IsPedArrested(ped))
+                    Game.DisplayNotification("~b~DELIB Interactions~w~: suspect ~g~under arrest~w~. Use Policing Redefined to escort or transport.");
+                else
+                    Game.DisplayNotification("~y~DELIB Interactions~w~: arrest started; Policing Redefined hasn't confirmed it yet.");
             }
             catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] arrest failed: " + ex); }
+            finally { EndAction(); }
         }
 
         private static void Search(Ped ped)
         {
-            if (!ped.Exists() || ped.IsDead) return;
+            if (!TryBeginAction()) return;
             try
             {
-                NativeFunction.Natives.TASK_HANDS_UP(ped, 6000, Game.LocalPlayer.Character, -1, false);
-                GameFiber.Sleep(1200);
+                if (!ValidateTarget(ped, "Search")) return;
+
+                // Hold the ped in place through PR (a ped that is already stopped or arrested is left as is).
+                if (!PRBridge.IsPedArrested(ped) && !PRBridge.IsPedStopped(ped))
+                    PRBridge.Stop(ped);
+
+                Game.DisplayNotification("~b~Search~w~: searching...");
+                GameFiber.Sleep(1500);
                 if (!ped.Exists()) return;
-                Game.DisplayNotification("~b~Search~w~: nothing of note found.");
+
+                var items = PRBridge.GetPedSearchItems(ped);
+                if (items == null)
+                {
+                    Game.DisplayNotification("~r~Search~w~: couldn't read results from Policing Redefined. See RagePluginHook.log.");
+                    return;
+                }
+                if (items.Count == 0)
+                {
+                    Game.DisplayNotification("~b~Search~w~: Policing Redefined found no items on this person.");
+                    return;
+                }
+
+                Game.LogTrivial("[DELIB_Interactions] search found " + items.Count + " item(s).");
+                // A few items per notification so long lists aren't cut off.
+                const int perNotification = 4;
+                for (int i = 0; i < items.Count; i += perNotification)
+                {
+                    var lines = new System.Text.StringBuilder();
+                    lines.Append(i == 0 ? "~b~Search results~w~ (" + items.Count + ")" : "~b~Search results~w~ (cont.)");
+                    for (int j = i; j < items.Count && j < i + perNotification; j++)
+                    {
+                        lines.Append("~n~");
+                        lines.Append(items[j].IsWeapon ? "~r~" : "~w~");
+                        lines.Append("- ").Append(items[j].Name).Append("~w~");
+                    }
+                    Game.DisplayNotification(lines.ToString());
+                }
             }
             catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] search failed: " + ex); }
+            finally { EndAction(); }
         }
-
         private static void Grab(Ped ped)
         {
             if (!ped.Exists() || ped.IsDead) return;
