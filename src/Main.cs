@@ -11,15 +11,24 @@ namespace DELIB_Interactions
             Config.Load();
             DefaultInteractions.Register();
             InteractionEngine.Start();
+            Loadout.Start();
             Game.LogTrivial("[DELIB_Interactions] v" + typeof(Main).Assembly.GetName().Version +
                 " loaded. Hold " + Config.InteractionKey + " to interact.");
         }
 
         public override void Finally()
         {
+            Loadout.Stop();
             InteractionEngine.Stop();
             DefaultInteractions.Cleanup();
             Game.LogTrivial("[DELIB_Interactions] unloaded.");
+        }
+
+        [ConsoleCommand("Gives the DELIB_Interactions duty loadout now (if enabled in the INI).")]
+        public static void DELIB_Loadout_Give()
+        {
+            Loadout.GiveNowFromConsole();
+            Game.Console.Print("DELIB_Interactions: duty loadout will be applied in a moment.");
         }
 
         [ConsoleCommand("Shows the DELIB_Interactions status.")]
