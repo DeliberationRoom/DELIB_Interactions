@@ -88,9 +88,9 @@ namespace DELIB_Interactions
         {
             while (_running)
             {
-                GameFiber.Sleep(500);
                 try
                 {
+                    GameFiber.Sleep(500);
                     if (!Config.LoadoutEnabled || !_onDuty) { _wasDown = false; continue; }
                     Ped player = Game.LocalPlayer.Character;
                     if (player == null || !player.Exists()) continue;
@@ -122,7 +122,11 @@ namespace DELIB_Interactions
                     }
                 }
                 catch (System.Threading.ThreadAbortException) { throw; }
-                catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] loadout watcher: " + ex.GetType().Name + ": " + ex.Message); }
+                catch (Exception ex)
+                {
+                    Game.LogTrivial("[DELIB_Interactions] loadout watcher error (kept alive): " + ex);
+                    try { GameFiber.Sleep(1000); } catch (System.Threading.ThreadAbortException) { throw; } catch { }
+                }
             }
         }
 

@@ -36,6 +36,16 @@ namespace DELIB_Interactions
         private static Texture _handIconActive;
         private static Texture _handIconFar;
 
+        // Heartbeat / diagnostics (read by the DELIB_Interactions_Status console command).
+        private static long _tickCount;
+        private static int _lastTickTickCount;
+        private static long _loopErrors;
+        private static string _lastLoopError;
+        private static uint _lastBlockedLog;
+        private static uint _holdUntilKeysUpSince;
+        private const uint HoldUntilKeysUpTimeoutMs = 2000;
+        private const uint BlockedLogIntervalMs = 5000;
+
         internal static void Start()
         {
             Stop();
@@ -74,18 +84,50 @@ namespace DELIB_Interactions
         /// <summary>Don't take over the interaction key while the console, pause menu, a cutscene or the phone is up.</summary>
         private static bool IsUiBlocked()
         {
+            return UiBlockedReason() != null;
+        }
+
+        /// <summary>Why the interaction key is ignored right now, or null when it isn't.</summary>
+        private static string UiBlockedReason()
+        {
             try
             {
-                if (Game.Console.IsOpen || Game.IsPaused) return true;
-                if (NativeFunction.Natives.IS_PAUSE_MENU_ACTIVE<bool>()) return true;
-                if (NativeFunction.Natives.IS_CUTSCENE_PLAYING<bool>() || NativeFunction.Natives.IS_CUTSCENE_ACTIVE<bool>()) return true;
+                if (Game.Console.IsOpen) return "RPH console open";
+                if (Game.IsPaused) return "game paused";
+                if (NativeFunction.Natives.IS_PAUSE_MENU_ACTIVE<bool>()) return "pause menu active";
+                if (NativeFunction.Natives.IS_CUTSCENE_PLAYING<bool>() || NativeFunction.Natives.IS_CUTSCENE_ACTIVE<bool>()) return "cutscene";
                 Ped player = Game.LocalPlayer.Character;
-                if (player != null && player.Exists() && NativeFunction.Natives.IS_PED_RUNNING_MOBILE_PHONE_TASK<bool>(player)) return true;
+                if (player != null && player.Exists() && NativeFunction.Natives.IS_PED_RUNNING_MOBILE_PHONE_TASK<bool>(player)) return "phone";
                 // Look-at sniff (and bite targeting) need the camera; don't open a world/self menu over them.
-                if (K9Bridge.IsTargeting()) return true;
+                if (K9Bridge.IsTargeting()) return "K9 targeting";
             }
-            catch { }
-            return false;
+            catch { } // same as before: a failed check does not block the menu
+            return null;
+        }
+
+        private static bool PlayerInVehicle()
+        {
+            try
+            {
+                Ped player = Game.LocalPlayer.Character;
+                return player != null && player.Exists() && player.IsInAnyVehicle(false);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>One line for the DELIB_Interactions_Status console command.</summary>
+        internal static string DiagnosticsText()
+        {
+            bool alive = false;
+            try { alive = _fiber != null && _fiber.IsAlive; } catch { }
+            string age = _tickCount == 0 ? "never ticked" :
+                unchecked(Environment.TickCount - _lastTickTickCount) + " ms ago";
+            string mode = _selfActive ? "self" : (_active ? "world" : "closed");
+            string blocked = UiBlockedReason() ?? "no";
+            return "engine fiber alive=" + alive + ", running=" + _running + ", ticks=" + _tickCount +
+                ", last tick " + age + ", menu=" + mode + ", holdUntilKeysUp=" + _holdUntilKeysUp +
+                ", ui blocked=" + blocked + ", loop errors=" + _loopErrors +
+                (_lastLoopError != null ? " (last: " + _lastLoopError + ")" : "");
         }
 
         private sealed class Candidate
@@ -109,10 +151,48 @@ namespace DELIB_Interactions
 
             while (_running)
             {
+                _tickCount++;
+                _lastTickTickCount = Environment.TickCount;
+                try
+                {
+                    LoopTick(candidates, ref lastScan, ref scanned, ref altDownSince);
+                }
+                catch (System.Threading.ThreadAbortException) { throw; }
+                catch (Exception ex)
+                {
+                    _loopErrors++;
+                    _lastLoopError = ex.GetType().Name + ": " + ex.Message;
+                    Game.LogTrivial("[DELIB_Interactions] engine loop error #" + _loopErrors + " (loop kept alive): " + ex);
+                    // Reset transient menu state so a half-finished tick can't leave a menu stuck open.
+                    try
+                    {
+                        _active = false;
+                        _focusedEntity = null;
+                        candidates.Clear();
+                        scanned = false;
+                        lock (Sync) { _snapshot = new List<InteractionDot>(); }
+                        SelfClose();
+                    }
+                    catch { }
+                    GameFiber.Sleep(250);
+                }
+            }
+        }
+
+        private static void LoopTick(List<Candidate> candidates, ref uint lastScan, ref bool scanned, ref uint altDownSince)
+        {
                 if (_holdUntilKeysUp)
                 {
-                    if (!Game.IsKeyDownRightNow(Config.InteractionKey) && !IsSelfModifierDown())
+                    bool keysHeld = Game.IsKeyDownRightNow(Config.InteractionKey) || IsSelfModifierDown();
+                    // Safety net: a missed key-up (e.g. released while alt-tabbed) must not lock the menu out forever.
+                    bool timedOut = unchecked(Game.GameTime - _holdUntilKeysUpSince) >= HoldUntilKeysUpTimeoutMs;
+                    if (!keysHeld || timedOut)
+                    {
+                        if (keysHeld)
+                            Game.LogTrivial("[DELIB_Interactions] hold-until-keys-up timed out after " +
+                                HoldUntilKeysUpTimeoutMs + " ms; menu input unlocked.");
                         _holdUntilKeysUp = false;
+                    }
                     else
                     {
                         if (_selfActive) SelfClose();
@@ -123,12 +203,20 @@ namespace DELIB_Interactions
                             lock (Sync) { _snapshot = new List<InteractionDot>(); }
                         }
                         GameFiber.Yield();
-                        continue;
+                        return;
                     }
                 }
                 bool altDown = Game.IsKeyDownRightNow(Config.InteractionKey);
                 Mode want = Mode.None;
-                if (altDown && !IsUiBlocked())
+                string blockedReason = altDown ? UiBlockedReason() : null;
+                if (blockedReason != null && (_lastBlockedLog == 0 ||
+                    unchecked(Game.GameTime - _lastBlockedLog) >= BlockedLogIntervalMs))
+                {
+                    _lastBlockedLog = Game.GameTime == 0 ? 1 : Game.GameTime;
+                    Game.LogTrivial("[DELIB_Interactions] " + Config.InteractionKey +
+                        " held but menu open refused: " + blockedReason + ".");
+                }
+                if (altDown && blockedReason == null)
                 {
                     if (altDownSince == 0) altDownSince = Game.GameTime;
                     if (IsSelfModifierDown())
@@ -143,7 +231,7 @@ namespace DELIB_Interactions
                     else
                     {
                         GameFiber.Yield(); // still inside the grace window: neither menu yet
-                        continue;
+                        return;
                     }
                 }
                 else
@@ -175,7 +263,7 @@ namespace DELIB_Interactions
                         {
                             GameFiber.Sleep(50);
                         }
-                        continue;
+                        return;
                     }
                 }
 
@@ -183,7 +271,7 @@ namespace DELIB_Interactions
                 if (player == null || !player.Exists())
                 {
                     GameFiber.Yield();
-                    continue;
+                    return;
                 }
 
                 if (want == Mode.Self)
@@ -196,6 +284,7 @@ namespace DELIB_Interactions
                         scanned = false;
                         lock (Sync) { _snapshot = new List<InteractionDot>(); }
                     }
+                    bool selfOpening = !_selfActive;
                     try
                     {
                         SelfFrame(player);
@@ -204,10 +293,14 @@ namespace DELIB_Interactions
                     {
                         Game.LogTrivial("[DELIB_Interactions] self menu frame failed: " + ex);
                     }
+                    if (selfOpening && _selfActive)
+                        Game.LogTrivial("[DELIB_Interactions] self menu opened: in vehicle=" + PlayerInVehicle() +
+                            ", options shown=" + CountSelectableSelfItems() + ".");
                     GameFiber.Yield();
-                    continue;
+                    return;
                 }
 
+                bool worldOpening = !_active;
                 if (!_active)
                 {
                     Size startRes = Game.Resolution;
@@ -225,6 +318,23 @@ namespace DELIB_Interactions
                     scanned = true;
                 }
 
+                if (worldOpening)
+                {
+                    int options = 0, inRange = 0;
+                    foreach (Candidate c in candidates)
+                    {
+                        if (c.Options != null) options += c.Options.Count;
+                        try
+                        {
+                            if (c.Entity != null && c.Entity.Exists() && (c.Entity == player.CurrentVehicle ||
+                                c.Entity.Position.DistanceTo(player.Position) <= Config.InteractionDistance)) inRange++;
+                        }
+                        catch { }
+                    }
+                    Game.LogTrivial("[DELIB_Interactions] world menu opened: in vehicle=" + PlayerInVehicle() +
+                        ", targets=" + candidates.Count + " (" + inRange + " in reach), options shown=" + options + ".");
+                }
+
                 try
                 {
                     UpdateFrame(player, candidates);
@@ -235,7 +345,6 @@ namespace DELIB_Interactions
                 }
                 GameFiber.Yield();
             }
-        }
 
         private static bool IsSelfModifierDown()
         {

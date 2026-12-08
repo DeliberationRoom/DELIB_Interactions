@@ -45,6 +45,16 @@ namespace DELIB_Interactions
 
         private static bool _holdUntilKeysUp;
 
+        private static int CountSelectableSelfItems()
+        {
+            int n = 0;
+            List<SelfItem> items = _selfItems;
+            if (items == null) return 0;
+            foreach (SelfItem item in items)
+                if (item != null && !item.Header) n++;
+            return n;
+        }
+
         private static void SelfClose()
         {
             _selfActive = false;
@@ -61,6 +71,7 @@ namespace DELIB_Interactions
             _focusedEntity = null;
             lock (Sync) { _snapshot = new List<InteractionDot>(); }
             _holdUntilKeysUp = true;
+            _holdUntilKeysUpSince = Game.GameTime;
         }
 
         private static void SelfFrame(Ped player)

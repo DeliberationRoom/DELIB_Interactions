@@ -1,3 +1,4 @@
+using System;
 using LSPD_First_Response.Mod.API;
 using Rage;
 using Rage.Attributes;
@@ -57,6 +58,8 @@ namespace DELIB_Interactions
         {
             Game.Console.Print("DELIB_Interactions: hold " + Config.InteractionKey +
                 " for interaction mode. Range: " + Config.Range + "m.");
+            try { Game.Console.Print("DELIB_Interactions: " + InteractionEngine.DiagnosticsText()); }
+            catch (Exception ex) { Game.Console.Print("DELIB_Interactions: diagnostics failed: " + ex.Message); }
         }
     }
 }
