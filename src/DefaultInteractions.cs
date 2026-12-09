@@ -14,6 +14,9 @@ namespace DELIB_Interactions
         {
             // First in the list: only shown when DLIB_callouts has a conversation waiting for this ped.
             InteractionApi.RegisterPedInteraction("Talk", delegate(Ped p) { return DlibDialogueBridge.HasDialogue(p); }, Talk);
+            // Only when the Police Computer has a citation/warning written for this ped that hasn't been handed over.
+            InteractionApi.RegisterPedInteraction("Hand Citation", delegate(Ped p) { return HandoverBridge.Pending(p) == "Citation"; }, HandOver);
+            InteractionApi.RegisterPedInteraction("Hand Warning", delegate(Ped p) { return HandoverBridge.Pending(p) == "Warning"; }, HandOver);
             InteractionApi.RegisterPedInteraction("Arrest", CanArrest, Arrest);
             InteractionApi.RegisterPedInteraction("Search", CanSearch, Search);
             InteractionApi.RegisterPedInteraction("Grab", CanGrab, Grab);
@@ -907,6 +910,91 @@ namespace DELIB_Interactions
                 for (int j = i; j < Math.Min(i + 4, items.Count); j++)
                     sb.Append("~n~").Append(items[j].IsWeapon ? "~r~" : "~w~").Append(items[j].Name);
                 Game.DisplayNotification(sb.ToString());
+            }
+        }
+
+        // ---------------- Hand Citation / Hand Warning (Police Computer, optional) ----------------
+
+        private const string GiveDict = "mp_common";
+        private const string GiveClip = "givetake1_a";   // giver
+        private const string TakeClip = "givetake1_b";   // receiver
+
+        private static void HandOver(Ped ped)
+        {
+            if (!TryBeginAction()) return;
+            Ped player = Game.LocalPlayer.Character;
+            bool playerAnim = false, pedAnim = false;
+            try
+            {
+                if (ped == null || !ped.Exists() || ped.IsDead || player == null || !player.Exists() || player.IsDead) return;
+                string type = HandoverBridge.Pending(ped);
+                if (type == null) { Game.DisplaySubtitle("~y~Nothing to hand over.", 1500); return; }
+                if (player.IsInAnyVehicle(false))
+                {
+                    Game.DisplayNotification("~y~DELIB Interactions~w~: get out of the vehicle to hand it over.");
+                    return;
+                }
+                string name = HandoverBridge.Name(ped);
+                if (string.IsNullOrEmpty(name))
+                {
+                    try { var persona = Functions.GetPersonaForPed(ped); if (persona != null) name = persona.FullName; } catch { }
+                }
+                if (string.IsNullOrEmpty(name)) name = "the subject";
+
+                Func<bool> ok = delegate { return PlayerOk(player) && ped.Exists() && !ped.IsDead && !Anim.PlayerWantsOut(); };
+
+                // Walk up: in front of them on foot, or beside their door when seated.
+                Vector3 stand;
+                Vehicle seat = ped.IsInAnyVehicle(false) ? ped.CurrentVehicle : null;
+                if (seat != null && seat.Exists())
+                {
+                    Vector3 local = seat.GetPositionOffset(ped.Position);
+                    Vector3 min, max;
+                    seat.Model.GetDimensions(out min, out max);
+                    float side = local.X < 0f ? min.X - 0.6f : max.X + 0.6f;
+                    stand = seat.GetOffsetPosition(new Vector3(side, local.Y + 0.2f, 0f));
+                }
+                else
+                {
+                    Vector3 toPlayer = player.Position - ped.Position;
+                    toPlayer.Z = 0f;
+                    if (toPlayer.Length() < 0.1f) toPlayer = ped.ForwardVector;
+                    toPlayer.Normalize();
+                    stand = ped.Position + toPlayer * 0.95f;
+                }
+                if (player.Position.DistanceTo2D(stand) > 0.5f)
+                {
+                    Anim.NavTo(player, stand, 7000, ok, 0.45f);
+                    if (!ok()) { Game.DisplayNotification("~y~Hand " + type.ToLowerInvariant() + "~w~: cancelled."); return; }
+                }
+
+                // Face each other.
+                try { NativeFunction.Natives.TASK_TURN_PED_TO_FACE_ENTITY(player, ped, 900); } catch { }
+                if (seat == null)
+                {
+                    try { NativeFunction.Natives.TASK_TURN_PED_TO_FACE_ENTITY(ped, player, 900); } catch { }
+                }
+                if (!Anim.Wait(800, ok)) { Game.DisplayNotification("~y~Hand " + type.ToLowerInvariant() + "~w~: cancelled."); return; }
+
+                // Paper hand-off: giver on the officer, receiver on the subject (upper body when seated).
+                int giveMs = Anim.DurationMs(GiveDict, GiveClip, 2200);
+                playerAnim = Anim.Play(player, GiveDict, GiveClip, giveMs, Anim.Normal, 4f, -4f);
+                pedAnim = Anim.Play(ped, GiveDict, TakeClip, giveMs, seat != null ? (16 | 32) : Anim.Normal, 4f, -4f);
+                bool done = Anim.Wait(Math.Min(giveMs, 3500), ok);
+                if (!done) { Game.DisplayNotification("~y~Hand " + type.ToLowerInvariant() + "~w~: cancelled."); return; }
+
+                HandoverBridge.MarkDelivered(ped);
+                Game.DisplayNotification("~b~" + type + "~w~ handed to " + name + ".");
+                Game.LogTrivial("[DELIB_Interactions] " + type + " handed to " + name + ".");
+                DlibDialogueBridge.NotifyHandover(ped, type);
+            }
+            catch (System.Threading.ThreadAbortException) { throw; }
+            catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] hand over failed: " + ex); }
+            finally
+            {
+                if (playerAnim) Anim.Stop(player, GiveDict, GiveClip);
+                if (pedAnim) Anim.Stop(ped, GiveDict, TakeClip);
+                EndAction();
             }
         }
 

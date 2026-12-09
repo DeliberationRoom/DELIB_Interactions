@@ -15,6 +15,7 @@ namespace DELIB_Interactions
     {
         private static Func<Ped, bool> _hasDialogue;
         private static Func<Ped, bool> _startDialogue;
+        private static Func<Ped, string, bool> _notifyHandover;
         private static int _lastResolveTick;
         private static bool _resolvedOnce;
         private static bool _loggedMissing;
@@ -60,6 +61,10 @@ namespace DELIB_Interactions
                     return false;
                 }
                 _startDialogue = (Func<Ped, bool>)Delegate.CreateDelegate(typeof(Func<Ped, bool>), start);
+                // Optional (newer DLIB): tell a callout that a citation/warning was handed to its ped.
+                MethodInfo handed = api.GetMethod("NotifyHandover", F, null, new[] { typeof(Ped), typeof(string) }, null);
+                if (handed != null && handed.ReturnType == typeof(bool))
+                    _notifyHandover = (Func<Ped, string, bool>)Delegate.CreateDelegate(typeof(Func<Ped, string, bool>), handed);
                 _hasDialogue = (Func<Ped, bool>)Delegate.CreateDelegate(typeof(Func<Ped, bool>), has);
                 Game.LogTrivial("[DELIB_Interactions] linked to DLIB_callouts DialogueApi (Talk).");
                 return true;
@@ -87,6 +92,18 @@ namespace DELIB_Interactions
             catch (Exception ex)
             {
                 Game.LogTrivial("[DELIB_Interactions] Talk failed: " + ex.GetType().Name + ": " + ex.Message);
+                return false;
+            }
+        }
+
+        /// <summary>Tells DLIB that a "Citation"/"Warning" was handed to this ped. True if a DLIB callout reacted.</summary>
+        internal static bool NotifyHandover(Ped ped, string type)
+        {
+            if (ped == null || !ped.Exists() || !Resolve() || _notifyHandover == null) return false;
+            try { return _notifyHandover(ped, type); }
+            catch (Exception ex)
+            {
+                Game.LogTrivial("[DELIB_Interactions] DLIB NotifyHandover failed: " + ex.GetType().Name + ": " + ex.Message);
                 return false;
             }
         }
