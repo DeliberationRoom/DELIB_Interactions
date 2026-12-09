@@ -12,6 +12,8 @@ namespace DELIB_Interactions
 
         internal static void Register()
         {
+            // First in the list: only shown when DLIB_callouts has a conversation waiting for this ped.
+            InteractionApi.RegisterPedInteraction("Talk", delegate(Ped p) { return DlibDialogueBridge.HasDialogue(p); }, Talk);
             InteractionApi.RegisterPedInteraction("Arrest", CanArrest, Arrest);
             InteractionApi.RegisterPedInteraction("Search", CanSearch, Search);
             InteractionApi.RegisterPedInteraction("Grab", CanGrab, Grab);
@@ -976,6 +978,14 @@ namespace DELIB_Interactions
                     sb.Append("~n~").Append(items[j].IsWeapon ? "~r~" : "~w~").Append(items[j].Name);
                 Game.DisplayNotification(sb.ToString());
             }
+        }
+
+        // ---------------- Talk (DLIB_callouts conversations, optional) ----------------
+
+        private static void Talk(Ped ped)
+        {
+            if (!DlibDialogueBridge.StartDialogue(ped))
+                Game.DisplaySubtitle("~y~They don't want to talk right now.", 1800);
         }
 
         // ---------------- K9 Sniff (DELIB_K9, optional) ----------------
