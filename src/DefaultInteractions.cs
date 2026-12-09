@@ -798,77 +798,9 @@ namespace DELIB_Interactions
             return NotOccupiedByPlayer(vehicle) && !vehicle.IsDead && !PoliceCheck.IsPoliceVehicle(vehicle);
         }
 
-        private sealed class SearchSpot
-        {
-            internal Vector3 Stand;
-            internal Vector3 LookAt;
-            internal int[] Doors;
-            internal string Name;
-        }
-
         private static bool DoorValid(Vehicle v, int door)
         {
             try { return NativeFunction.Natives.GET_IS_DOOR_VALID<bool>(v, door); } catch { return false; }
-        }
-
-        /// <summary>Local Y of a door bone (its hinge), or the fallback.</summary>
-        private static float BoneLocalY(Vehicle v, string bone, float fallback)
-        {
-            try
-            {
-                int index = NativeFunction.Natives.GET_ENTITY_BONE_INDEX_BY_NAME<int>(v, bone);
-                if (index == -1) return fallback;
-                Vector3 world = NativeFunction.Natives.GET_WORLD_POSITION_OF_ENTITY_BONE<Vector3>(v, index);
-                Vector3 local = NativeFunction.Natives.GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS<Vector3>(v, world.X, world.Y, world.Z);
-                return local.Y;
-            }
-            catch { return fallback; }
-        }
-
-        /// <summary>Driver side, trunk, passenger side, using only doors the vehicle really has.</summary>
-        private static List<SearchSpot> BuildSearchSpots(Vehicle v, Vector3 playerPos)
-        {
-            var spots = new List<SearchSpot>();
-            Vector3 min, max;
-            v.Model.GetDimensions(out min, out max);
-            bool bike = v.IsBike || v.IsBicycle;
-
-            if (DoorValid(v, 0))
-            {
-                float y = BoneLocalY(v, "door_dside_f", max.Y * 0.15f) - 0.55f;
-                var doors = new List<int> { 0 };
-                if (DoorValid(v, 2)) doors.Add(2);
-                spots.Add(new SearchSpot { Name = "driver side", Doors = doors.ToArray(),
-                    Stand = v.GetOffsetPosition(new Vector3(min.X - 0.65f, y, 0f)),
-                    LookAt = v.GetOffsetPosition(new Vector3(min.X * 0.2f, y - 0.2f, 0.2f)) });
-            }
-            if (!bike && DoorValid(v, 5) && NativeFunction.Natives.GET_ENTITY_BONE_INDEX_BY_NAME<int>(v, "boot") != -1)
-            {
-                spots.Add(new SearchSpot { Name = "trunk", Doors = new[] { 5 },
-                    Stand = v.GetOffsetPosition(new Vector3(0f, min.Y - 0.7f, 0f)),
-                    LookAt = v.GetOffsetPosition(new Vector3(0f, min.Y + 0.6f, 0.1f)) });
-            }
-            if (DoorValid(v, 1))
-            {
-                float y = BoneLocalY(v, "door_pside_f", max.Y * 0.15f) - 0.55f;
-                var doors = new List<int> { 1 };
-                if (DoorValid(v, 3)) doors.Add(3);
-                spots.Add(new SearchSpot { Name = "passenger side", Doors = doors.ToArray(),
-                    Stand = v.GetOffsetPosition(new Vector3(max.X + 0.65f, y, 0f)),
-                    LookAt = v.GetOffsetPosition(new Vector3(max.X * 0.2f, y - 0.2f, 0.2f)) });
-            }
-            if (spots.Count == 0)
-            {
-                // No usable doors (bike, open-top): search from the side nearest the player.
-                spots.Add(new SearchSpot { Name = "vehicle", Doors = new int[0],
-                    Stand = playerPos, LookAt = v.Position });
-            }
-            else if (spots.Count == 3 && spots[2].Stand.DistanceTo(playerPos) < spots[0].Stand.DistanceTo(playerPos))
-            {
-                // Start on the side the player is standing on.
-                spots.Reverse();
-            }
-            return spots;
         }
 
         private static void SearchVehicle(Vehicle vehicle)
@@ -897,41 +829,39 @@ namespace DELIB_Interactions
                     return PlayerOk(player) && vehicle.Exists() && !vehicle.IsDead && vehicle.Speed < 1f && !Anim.PlayerWantsOut();
                 };
 
-                foreach (SearchSpot spot in BuildSearchSpots(vehicle, player.Position))
+                // Open every door the vehicle has (0-3 side doors, 4 hood, 5 trunk, 6-7 extras) at once.
+                // The player stays where they stand: face the vehicle, no walk-to-door tasks.
+                for (int door = 0; door <= 7; door++)
                 {
-                    if (!ok()) break;
-                    Anim.NavTo(player, spot.Stand, 8000, ok);
-                    if (!ok()) break;
-
-                    foreach (int door in spot.Doors)
+                    if (!DoorValid(vehicle, door)) continue;
+                    float ratio = 0f;
+                    try { ratio = NativeFunction.Natives.GET_VEHICLE_DOOR_ANGLE_RATIO<float>(vehicle, door); } catch { }
+                    if (ratio < 0.1f)
                     {
-                        float ratio = 0f;
-                        try { ratio = NativeFunction.Natives.GET_VEHICLE_DOOR_ANGLE_RATIO<float>(vehicle, door); } catch { }
-                        if (ratio < 0.1f)
-                        {
-                            try { NativeFunction.Natives.SET_VEHICLE_DOOR_OPEN(vehicle, door, false, false); } catch { }
-                            opened.Add(door);
-                        }
+                        try { NativeFunction.Natives.SET_VEHICLE_DOOR_OPEN(vehicle, door, false, false); opened.Add(door); } catch { }
                     }
-                    try { NativeFunction.Natives.TASK_TURN_PED_TO_FACE_COORD(player, spot.LookAt.X, spot.LookAt.Y, spot.LookAt.Z, 1000); } catch { }
-                    if (!Anim.Wait(900, ok)) break;
+                }
+                try { NativeFunction.Natives.TASK_TURN_PED_TO_FACE_ENTITY(player, vehicle, 800); } catch { }
+                Anim.Wait(600, ok);
 
-                    Game.DisplaySubtitle("Searching the " + spot.Name + "...", 4500);
+                bool done = false;
+                if (ok())
+                {
+                    Game.DisplaySubtitle("Searching the vehicle...", 4500);
                     playerAnim = Anim.Play(player, CarSearchDict, CarSearchClip, 4500, Anim.Loop, 2f, -2f);
                     if (!playerAnim) playerScenario = Anim.Scenario(player, FallbackScenario);
-                    bool done = Anim.Wait(4500, ok);
+                    done = Anim.Wait(4500, ok);
                     if (playerAnim) { Anim.Stop(player, CarSearchDict, CarSearchClip); playerAnim = false; }
                     if (playerScenario) { try { player.Tasks.Clear(); } catch { } playerScenario = false; }
-                    if (!done) break;
-
-                    // Close this spot's doors before moving on.
-                    foreach (int door in spot.Doors)
+                }
+                if (done)
+                {
+                    // Same as before: doors we opened are shut again once the search is done.
+                    foreach (int door in opened)
                     {
-                        if (!opened.Contains(door)) continue;
                         try { NativeFunction.Natives.SET_VEHICLE_DOOR_SHUT(vehicle, door, false); } catch { }
-                        opened.Remove(door);
                     }
-                    GameFiber.Sleep(300);
+                    opened.Clear();
                 }
 
                 if (!ok() && (vehicle.Exists() && !vehicle.IsDead))

@@ -95,13 +95,36 @@ namespace DELIB_Interactions
                 if (Game.Console.IsOpen) return "RPH console open";
                 if (Game.IsPaused) return "game paused";
                 if (NativeFunction.Natives.IS_PAUSE_MENU_ACTIVE<bool>()) return "pause menu active";
-                if (NativeFunction.Natives.IS_CUTSCENE_PLAYING<bool>() || NativeFunction.Natives.IS_CUTSCENE_ACTIVE<bool>()) return "cutscene";
+                string cutscene = CutsceneBlockReason();
+                if (cutscene != null) return cutscene;
                 Ped player = Game.LocalPlayer.Character;
                 if (player != null && player.Exists() && NativeFunction.Natives.IS_PED_RUNNING_MOBILE_PHONE_TASK<bool>(player)) return "phone";
                 // Look-at sniff (and bite targeting) need the camera; don't open a world/self menu over them.
                 if (K9Bridge.IsTargeting()) return "K9 targeting";
             }
             catch { } // same as before: a failed check does not block the menu
+            return null;
+        }
+
+        private static bool _cutsceneFlagWithControlLogged;
+
+        /// <summary>
+        /// Cutscenes only block the menu when one is really playing AND the player has no control.
+        /// IS_CUTSCENE_ACTIVE alone can stay true with no cutscene on screen (seen 12/8 11:41 PM onward),
+        /// which used to refuse every Left Alt press.
+        /// </summary>
+        private static string CutsceneBlockReason()
+        {
+            bool playing = NativeFunction.Natives.IS_CUTSCENE_PLAYING<bool>();
+            bool active = NativeFunction.Natives.IS_CUTSCENE_ACTIVE<bool>();
+            bool control = NativeFunction.Natives.IS_PLAYER_CONTROL_ON<bool>(Game.LocalPlayer);
+            string flags = "IS_CUTSCENE_PLAYING=" + playing + ", IS_CUTSCENE_ACTIVE=" + active + ", IS_PLAYER_CONTROL_ON=" + control;
+            if (playing && !control) return "cutscene (" + flags + ")";
+            if ((playing || active) && !_cutsceneFlagWithControlLogged)
+            {
+                _cutsceneFlagWithControlLogged = true;
+                Game.LogTrivial("[DELIB_Interactions] cutscene flag set but not blocking the menu (" + flags + "). Logged once per session.");
+            }
             return null;
         }
 
@@ -181,6 +204,8 @@ namespace DELIB_Interactions
 
         private static void LoopTick(List<Candidate> candidates, ref uint lastScan, ref bool scanned, ref uint altDownSince)
         {
+                // Diagnostic only: notice a stuck cutscene flag even when Left Alt isn't held.
+                try { CutsceneBlockReason(); } catch { }
                 if (_holdUntilKeysUp)
                 {
                     bool keysHeld = Game.IsKeyDownRightNow(Config.InteractionKey) || IsSelfModifierDown();
