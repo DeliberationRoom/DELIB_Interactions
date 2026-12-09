@@ -224,6 +224,13 @@ namespace DELIB_Interactions
             else detail.Append(name).Append("=already had; ");
 
             AddFlashlight(player, name, hash);
+            try
+            {
+                // Log the weapon tint (0 = default black, 1 = green, 2 = gold, ...) so a wrongly tinted weapon can be traced.
+                int tint = NativeFunction.Natives.GET_PED_WEAPON_TINT_INDEX<int>(player, hash);
+                if (tint != 0) detail.Append("(").Append(name).Append(" tint=").Append(tint).Append(") ");
+            }
+            catch { }
             return true;
         }
 
@@ -259,7 +266,8 @@ namespace DELIB_Interactions
         private static void AddFlashlight(Ped player, string name, uint weaponHash)
         {
             string component = null;
-            if (Config.LoadoutPistolFlashlight && name.Equals("WEAPON_COMBATPISTOL", StringComparison.OrdinalIgnoreCase)) component = "COMPONENT_AT_PI_FLSH";
+            if (Config.LoadoutPistolFlashlight && (name.Equals("WEAPON_COMBATPISTOL", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("WEAPON_PISTOL", StringComparison.OrdinalIgnoreCase))) component = "COMPONENT_AT_PI_FLSH";
             else if (Config.LoadoutRifleFlashlight && name.Equals("WEAPON_CARBINERIFLE", StringComparison.OrdinalIgnoreCase)) component = "COMPONENT_AT_AR_FLSH";
             if (component == null) return;
             uint comp = Game.GetHashKey(component);

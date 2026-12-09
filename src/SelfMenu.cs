@@ -282,12 +282,13 @@ namespace DELIB_Interactions
                 bool can = deployed && target != null && K9Bridge.CanLoadInto(target);
                 items.Add(new SelfItem
                 {
-                    Label = can || !deployed ? "Load into Vehicle" : "Load into Vehicle (none near)",
-                    Enabled = can,
+                    Label = can || !deployed ? "Load into Vehicle" : "Load into Vehicle (no police unit near)",
+                    // Selectable whenever the dog is out: with no police/emergency vehicle near, the click
+                    // just shows a notification (K9Load) instead of doing nothing silently.
+                    Enabled = deployed,
                     Run = delegate
                     {
-                        Vehicle v = K9Bridge.NearestLoadVehicle();
-                        DefaultInteractions.K9Load(v);
+                        DefaultInteractions.K9Load(DefaultInteractions.PoliceLoadVehicleForK9());
                     }
                 });
             }

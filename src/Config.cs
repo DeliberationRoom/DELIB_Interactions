@@ -20,7 +20,7 @@ namespace DELIB_Interactions
 
         // [Loadout]
         internal const string DefaultLoadoutWeapons =
-            "WEAPON_COMBATPISTOL:120,WEAPON_NIGHTSTICK:0,WEAPON_STUNGUN:25,WEAPON_CARBINERIFLE:180,WEAPON_FLASHLIGHT:0";
+            "WEAPON_NIGHTSTICK:0,WEAPON_STUNGUN:25,WEAPON_CARBINERIFLE:180,WEAPON_FLASHLIGHT:0"; // no pistol: Policing Redefined's loadout already gives the sidearm
         internal static bool LoadoutEnabled = true;
         internal static bool LoadoutPistolFlashlight = true;
         internal static bool LoadoutRifleFlashlight = true;
