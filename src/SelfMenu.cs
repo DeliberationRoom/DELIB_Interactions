@@ -17,6 +17,7 @@ namespace DELIB_Interactions
             internal string Label;
             internal bool Enabled = true;
             internal bool Header;
+            internal bool More;
             internal string Page;   // open this page when clicked
             internal Action Run;    // or run this (on the action fiber)
             internal bool DismissMenu; // close self/world menus first (look-at sniff needs the camera)
@@ -27,8 +28,8 @@ namespace DELIB_Interactions
             internal PointF Anchor;
             internal string[] Labels;
             internal bool[] Enabled;
-            internal bool[] Header;
             internal int Hovered = -1;
+            internal string Title;
         }
 
         private const string PageRoot = "root";
@@ -38,6 +39,7 @@ namespace DELIB_Interactions
         private static bool _selfActive;
         private static string _selfPage = PageRoot;
         private static List<SelfItem> _selfItems = new List<SelfItem>();
+        private static int _selfRadialPage;
         private static uint _selfBuiltAt;
         private static SelfSnapshot _selfSnap;
         private static bool _selfWasMouseDown;
@@ -59,6 +61,7 @@ namespace DELIB_Interactions
         {
             _selfActive = false;
             _selfPage = PageRoot;
+            _selfRadialPage = 0;
             _selfItems = new List<SelfItem>();
             lock (Sync) { _selfSnap = null; }
         }
@@ -80,6 +83,7 @@ namespace DELIB_Interactions
             {
                 _selfActive = true;
                 _selfPage = PageRoot;
+                _selfRadialPage = 0;
                 _selfBuiltAt = 0;
                 // Swallow any button already held when the menu opens.
                 _selfWasMouseDown = true;
@@ -93,26 +97,44 @@ namespace DELIB_Interactions
                 if (_selfBuiltAt == 0) _selfBuiltAt = 1;
             }
 
-            Size res = Game.Resolution;
-            PointF anchor = SelfAnchor(player, res);
 
-            var labels = new string[_selfItems.Count];
-            var enabled = new bool[_selfItems.Count];
-            var header = new bool[_selfItems.Count];
-            for (int i = 0; i < labels.Length; i++)
+            // Radial layout: headers become the title above the ring; everything else is a slice.
+            var all = new List<SelfItem>();
+            string title = null;
+            foreach (SelfItem it in _selfItems)
             {
-                labels[i] = _selfItems[i].Label;
-                enabled[i] = _selfItems[i].Enabled && !_selfItems[i].Header;
-                header[i] = _selfItems[i].Header;
+                if (it == null) continue;
+                if (it.Header) { if (title == null) title = it.Label; continue; }
+                all.Add(it);
             }
 
-            float width = PanelWidth(labels);
-            float height = labels.Length * RowHeight + 16f;
-            // Keep the whole panel on screen.
-            if (anchor.X + PanelOffsetX + width + 20f > res.Width) anchor.X = res.Width - PanelOffsetX - width - 20f;
-            if (anchor.X < 40f) anchor.X = 40f;
-            if (anchor.Y + height + 70f > res.Height) anchor.Y = res.Height - height - 70f;
-            if (anchor.Y < 50f) anchor.Y = 50f;
+            // Pages of 7 + "More" when there are more than 8 options (same rule as the world radial).
+            var visible = new List<SelfItem>();
+            string pageInfo = null;
+            if (all.Count <= MaxSlices) visible.AddRange(all);
+            else
+            {
+                int per = MaxSlices - 1;
+                int pages = (all.Count + per - 1) / per;
+                int page = ((_selfRadialPage % pages) + pages) % pages;
+                visible.AddRange(all.GetRange(page * per, Math.Min(per, all.Count - page * per)));
+                visible.Add(new SelfItem { Label = "More", More = true });
+                pageInfo = (page + 1) + "/" + pages;
+            }
+            if (pageInfo != null) title = (title != null ? title + "  " : "") + pageInfo;
+
+            int n = visible.Count;
+            var labels = new string[n];
+            var enabled = new bool[n];
+            for (int i = 0; i < n; i++)
+            {
+                labels[i] = visible[i].Label;
+                enabled[i] = visible[i].Enabled;
+            }
+
+            PointF anchor = SelfAnchor(player, Game.Resolution);
+            anchor = KeepRadialOnScreen(anchor, Game.Resolution);
+            Size res = Game.Resolution;
 
             MouseState mouse = Game.GetMouseState();
             float cursorX = NativeFunction.Natives.GET_CONTROL_NORMAL<float>(0, 239) * res.Width;
@@ -120,19 +142,18 @@ namespace DELIB_Interactions
             var cursor = new PointF(cursorX, cursorY);
             _cursor = cursor;
 
-            int hovered = -1;
-            for (int i = 0; i < labels.Length; i++)
-            {
-                if (header[i]) continue;
-                if (GetOptionRect(anchor, labels, i).Contains(cursor)) { hovered = i; break; }
-            }
+            int hovered = RadialHit(anchor, n, cursor);
 
             bool clicked = mouse.IsLeftButtonDown && !_selfWasMouseDown;
             _selfWasMouseDown = mouse.IsLeftButtonDown;
             if (clicked && hovered >= 0)
             {
-                SelfItem item = _selfItems[hovered];
-                if (!item.Enabled)
+                SelfItem item = visible[hovered];
+                if (item.More)
+                {
+                    _selfRadialPage++;
+                }
+                else if (!item.Enabled)
                 {
                     if (Game.GameTime - _selfLastHint > 1500)
                     {
@@ -143,6 +164,7 @@ namespace DELIB_Interactions
                 else if (item.Page != null)
                 {
                     _selfPage = item.Page;
+                    _selfRadialPage = 0;
                     _selfBuiltAt = 0; // rebuild next frame
                 }
                 else if (item.Run != null)
@@ -152,7 +174,7 @@ namespace DELIB_Interactions
                 }
             }
 
-            var snap = new SelfSnapshot { Anchor = anchor, Labels = labels, Enabled = enabled, Header = header, Hovered = hovered };
+            var snap = new SelfSnapshot { Anchor = anchor, Labels = labels, Enabled = enabled, Hovered = hovered, Title = title };
             lock (Sync) { _selfSnap = snap; }
         }
 
@@ -247,6 +269,14 @@ namespace DELIB_Interactions
         private static void BuildRootPage(List<SelfItem> items)
         {
             items.Add(new SelfItem { Label = "SELF", Header = true });
+            // Bodycam: only when DELIB_Bodycam is loaded; label follows its recording state.
+            bool bodycamRecording;
+            if (BodycamBridge.Available(out bodycamRecording))
+                items.Add(new SelfItem
+                {
+                    Label = bodycamRecording ? "Bodycam: Stop Recording" : "Bodycam: Start Recording",
+                    Run = BodycamBridge.Toggle // reads the live state itself, not the label's state
+                });
             // K9 only when a partner is actually out. Missing DELIB_K9 or a failed API call hides it.
             if (K9Bridge.IsPartnerEquipped())
                 items.Add(new SelfItem { Label = "K9  >", Page = PageK9 });
@@ -372,6 +402,18 @@ namespace DELIB_Interactions
 
         // ------------------------------------------------------------------ drawing
 
+        /// <summary>Keep the whole ring (plus its title and hovered-label strip) on screen.</summary>
+        private static PointF KeepRadialOnScreen(PointF c, Size res)
+        {
+            float side = RadialOuter + 16f;
+            float vert = RadialOuter + 44f;
+            if (c.X > res.Width - side) c.X = res.Width - side;
+            if (c.X < side) c.X = side;
+            if (c.Y > res.Height - vert) c.Y = res.Height - vert;
+            if (c.Y < vert) c.Y = vert;
+            return c;
+        }
+
         private static void RenderSelf(GraphicsEventArgs e)
         {
             SelfSnapshot snap;
@@ -382,48 +424,17 @@ namespace DELIB_Interactions
             {
                 Rage.Graphics g = e.Graphics;
                 Size res = Game.Resolution;
-                PointF a = snap.Anchor;
 
-                Texture icon = _handIconActive != null ? _handIconActive : _handIcon;
-                if (icon != null)
-                    g.DrawTexture(icon, new RectangleF(a.X - 19f, a.Y - 19f, 38f, 38f));
-                else
-                    g.DrawRectangle(new RectangleF(a.X - 7f, a.Y - 7f, 14f, 14f), Color.FromArgb(255, 57, 130, 181));
-
-                g.DrawRectangle(new RectangleF(a.X + 12f, a.Y - 1f, PanelOffsetX - 10f, 2f), Color.FromArgb(200, 57, 130, 181));
-
-                float width = PanelWidth(snap.Labels);
-                g.DrawRectangle(new RectangleF(a.X + PanelOffsetX - 6f, a.Y - 12f,
-                    width + 12f, snap.Labels.Length * RowHeight + 16f), Color.FromArgb(200, 4, 10, 16));
-
-                for (int i = 0; i < snap.Labels.Length; i++)
-                {
-                    RectangleF rect = GetOptionRect(a, snap.Labels, i);
-                    if (snap.Header[i])
-                    {
-                        g.DrawRectangle(rect, Color.FromArgb(235, 6, 14, 22));
-                        g.DrawRectangle(new RectangleF(rect.X, rect.Y, 3f, rect.Height), Color.FromArgb(255, 200, 170, 60));
-                        g.DrawText(snap.Labels[i], "Arial", 13f, new PointF(rect.X + 12f, rect.Y + 4f), Color.FromArgb(255, 235, 215, 140));
-                        continue;
-                    }
-
-                    bool enabled = snap.Enabled[i];
-                    bool hovered = enabled && i == snap.Hovered;
-                    g.DrawRectangle(rect, hovered ? Color.FromArgb(245, 28, 65, 92)
-                        : (enabled ? Color.FromArgb(235, 10, 22, 34) : Color.FromArgb(220, 16, 18, 20)));
-                    g.DrawRectangle(new RectangleF(rect.X, rect.Y, 3f, rect.Height), hovered ? Color.FromArgb(255, 130, 195, 240)
-                        : (enabled ? Color.FromArgb(255, 57, 130, 181) : Color.FromArgb(255, 70, 74, 78)));
-                    g.DrawText(snap.Labels[i], "Arial", 14f, new PointF(rect.X + 12f, rect.Y + 3f),
-                        hovered ? Color.White : (enabled ? Color.FromArgb(255, 190, 210, 224) : Color.FromArgb(255, 110, 116, 122)));
-                }
+                // Same navy/gold radial as the Left Alt menu, centred on the self-menu anchor (the player).
+                DrawRadial(g, snap.Anchor, snap.Labels, snap.Enabled, snap.Hovered, snap.Title);
 
                 float hintWidth = 600f;
                 var hintRect = new RectangleF(res.Width / 2f - hintWidth / 2f, res.Height - 54f, hintWidth, 26f);
                 g.DrawRectangle(hintRect, Color.FromArgb(170, 4, 10, 16));
-                g.DrawText("DELIB Interactions SELF  -  click an option  -  release " + Config.InteractionKey + " to close",
+                g.DrawText("DELIB Interactions SELF  -  click a slice  -  release " + Config.InteractionKey + " to close",
                     "Arial", 12f, new PointF(hintRect.X + 14f, hintRect.Y + 5f), Color.FromArgb(235, 200, 220, 235));
 
-                DrawCursorOverlay(g, _cursor); // last: above the panel (DLMT-39 cursor fix)
+                DrawCursorOverlay(g, _cursor); // last: above the menu (DLMT-39 cursor fix)
             }
             catch (Exception ex)
             {

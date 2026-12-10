@@ -22,6 +22,8 @@ namespace DELIB_Interactions
         private static readonly Color RadialGoldLine = Color.FromArgb(230, 212, 168, 48);
         private static readonly Color RadialGoldDim = Color.FromArgb(150, 212, 168, 48);
         private static readonly Color RadialText = Color.FromArgb(255, 226, 232, 240);
+        private static readonly Color RadialDisabled = Color.FromArgb(222, 26, 30, 36);
+        private static readonly Color RadialTextOff = Color.FromArgb(255, 118, 124, 132);
         private static readonly Color RadialTextOnGold = Color.FromArgb(255, 10, 20, 36);
 
         private sealed class SubMenu
@@ -163,15 +165,23 @@ namespace DELIB_Interactions
 
         private static void DrawRadial(Rage.Graphics g, InteractionDot dot)
         {
-            PointF c = dot.Screen;
-            int n = dot.Options.Length;
+            DrawRadial(g, dot.Screen, dot.Options, null, dot.HoveredOption, dot.Title);
+        }
+
+        /// <summary>enabled may be null (everything selectable). Disabled slices are greyed.</summary>
+        private static void DrawRadial(Rage.Graphics g, PointF c, string[] options, bool[] enabled, int hoveredOption, string title)
+        {
+            int n = options.Length;
             if (n <= 0) return;
             double step = Math.PI * 2.0 / n;
             double first = -Math.PI / 2.0 - step / 2.0;
 
             // Slices: navy, hovered one gold.
             for (int i = 0; i < n; i++)
-                FillWedge(g, c, RadialInner, RadialOuter, first + i * step, step, i == dot.HoveredOption ? RadialGold : RadialNavy);
+            {
+                bool offSlice = enabled != null && i < enabled.Length && !enabled[i];
+                FillWedge(g, c, RadialInner, RadialOuter, first + i * step, step, offSlice ? RadialDisabled : (i == hoveredOption ? RadialGold : RadialNavy));
+            }
             // Hub behind the hand.
             FillWedge(g, c, 0f, RadialInner - 1f, 0, Math.PI * 2.0, RadialNavyDark);
 
@@ -202,10 +212,11 @@ namespace DELIB_Interactions
                 double mid = -Math.PI / 2.0 + i * step;
                 float lx = c.X + (float)Math.Cos(mid) * labelR;
                 float ly = c.Y + (float)Math.Sin(mid) * labelR;
-                string[] lines = WrapLabel(dot.Options[i]);
+                string[] lines = WrapLabel(options[i]);
+                bool off = enabled != null && i < enabled.Length && !enabled[i];
                 float lineH = size + 3f;
                 float y = ly - lines.Length * lineH / 2f;
-                Color col = i == dot.HoveredOption ? RadialTextOnGold : RadialText;
+                Color col = off ? RadialTextOff : (i == hoveredOption ? RadialTextOnGold : RadialText);
                 foreach (string line in lines)
                 {
                     g.DrawText(line, "Arial", size, new PointF(lx - TextWidth(line, size) / 2f, y), col);
@@ -214,12 +225,11 @@ namespace DELIB_Interactions
             }
 
             // Title (sub-menu name / page) above, full hovered label below.
-            string title = dot.Title;
-            if (!string.IsNullOrEmpty(title))
+                        if (!string.IsNullOrEmpty(title))
                 g.DrawText(title, "Arial", 15f, new PointF(c.X - TextWidth(title, 15f) / 2f, c.Y - RadialOuter - 26f), RadialGold);
-            if (dot.HoveredOption >= 0 && dot.HoveredOption < n)
+            if (hoveredOption >= 0 && hoveredOption < n)
             {
-                string full = dot.Options[dot.HoveredOption];
+                string full = options[hoveredOption];
                 float w = TextWidth(full, 13f) + 20f;
                 var pill = new RectangleF(c.X - w / 2f, c.Y + RadialOuter + 8f, w, 22f);
                 g.DrawRectangle(pill, RadialNavyDark);
