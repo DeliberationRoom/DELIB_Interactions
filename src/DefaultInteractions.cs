@@ -39,6 +39,9 @@ namespace DELIB_Interactions
             // (class 18 or police flag) and otherwise just shows a notification.
             InteractionApi.RegisterPedInteraction("K9: Load into Vehicle", delegate(Ped p) { return K9Bridge.IsPartner(p) && !K9Bridge.IsInVehicle(); }, delegate(Ped p) { K9Load(PoliceLoadVehicle()); });
             InteractionApi.RegisterPedInteraction("K9: Exit Vehicle", delegate(Ped p) { return K9Bridge.IsPartner(p) && K9Bridge.IsInVehicle(); }, delegate(Ped p) { K9Exit(); });
+
+            // DLMT-40: patrol car trunk radial (only when standing at the back of a police vehicle).
+            TrunkMenu.Register();
         }
 
         /// <summary>The player's current vehicle, or the last one they drove.</summary>
@@ -110,11 +113,12 @@ namespace DELIB_Interactions
                 else _grabbedPed = null;
             }
             catch { }
+            try { TrunkMenu.Cleanup(); } catch { }
             lock (ActionLock) { _actionBusy = false; }
         }
 
         /// <summary>Trunk/hood only on vehicles that really have that door (no bikes, boats, aircraft).</summary>
-        private static bool HasDoor(Vehicle vehicle, int doorIndex, string boneName)
+        internal static bool HasDoor(Vehicle vehicle, int doorIndex, string boneName)
         {
             if (!NotOccupiedByPlayer(vehicle)) return false;
             try
@@ -410,6 +414,7 @@ namespace DELIB_Interactions
                     return;
                 }
                 Game.LogTrivial("[DELIB_Interactions] search found " + items.Count + " item(s).");
+                FieldTest.RecordSearch(ped, null, items);
                 ShowItems("Search results", items);
             }
             catch (System.Threading.ThreadAbortException) { throw; }
@@ -881,6 +886,7 @@ namespace DELIB_Interactions
                         "~n~~c~(Install Policing Redefined for full vehicle contents.)");
                     return;
                 }
+                FieldTest.RecordSearch(null, vehicle, items);
                 ShowItems("Vehicle search: " + vehicle.Model.Name, items);
             }
             catch (System.Threading.ThreadAbortException) { throw; }

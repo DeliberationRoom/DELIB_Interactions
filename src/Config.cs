@@ -26,6 +26,15 @@ namespace DELIB_Interactions
         internal static bool LoadoutRifleFlashlight = true;
         internal static List<KeyValuePair<string, int>> LoadoutWeapons = ParseLoadout(DefaultLoadoutWeapons);
 
+        // [Trunk] (DLMT-40): patrol car trunk radial. The rifle lives in the trunk now, not in the duty loadout.
+        internal static bool TrunkEnabled = true;
+        internal static bool TrunkRifleOnly = true;
+        internal static string TrunkRifleWeapon = "WEAPON_CARBINERIFLE";
+        internal static int TrunkRifleAmmo = 180;
+        internal static string SpikeStripModel = "p_ld_stinger_s";
+        internal static int FlareBurnSeconds = 240;
+        internal static int FieldTestFalseNegativePercent = 5;
+
         /// <summary>"WEAPON_X:ammo,WEAPON_Y:ammo" -> list. Bad entries are skipped; ammo is clamped to 0-9999.</summary>
         internal static List<KeyValuePair<string, int>> ParseLoadout(string text)
         {
@@ -55,6 +64,21 @@ namespace DELIB_Interactions
             if (key >= Keys.F13 && key <= Keys.F24) return true;
             return false;
         }
+        private static bool ReadBool(InitializationFile ini, string section, string key, bool def)
+        {
+            if (!ini.DoesKeyExist(section, key)) ini.Write(section, key, def ? "true" : "false");
+            bool v;
+            return bool.TryParse(ini.ReadString(section, key, def ? "true" : "false"), out v) ? v : def;
+        }
+
+        private static int ReadInt(InitializationFile ini, string section, string key, int def, int min, int max)
+        {
+            if (!ini.DoesKeyExist(section, key)) ini.Write(section, key, def.ToString(CultureInfo.InvariantCulture));
+            int v;
+            if (!int.TryParse(ini.ReadString(section, key, def.ToString(CultureInfo.InvariantCulture)).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) v = def;
+            return Math.Max(min, Math.Min(max, v));
+        }
+
         internal static void Load()
         {
             try
@@ -123,6 +147,21 @@ namespace DELIB_Interactions
                 if (!ini.DoesKeyExist("Loadout", "RifleFlashlight")) ini.Write("Loadout", "RifleFlashlight", "true");
                 bool rf;
                 if (bool.TryParse(ini.ReadString("Loadout", "RifleFlashlight", "true"), out rf)) LoadoutRifleFlashlight = rf;
+
+                TrunkEnabled = ReadBool(ini, "Trunk", "Enabled", true);
+                TrunkRifleOnly = ReadBool(ini, "Trunk", "RifleOnlyFromTrunk", true);
+                if (!ini.DoesKeyExist("Trunk", "RifleWeapon")) ini.Write("Trunk", "RifleWeapon", "WEAPON_CARBINERIFLE");
+                string rifle = ini.ReadString("Trunk", "RifleWeapon", "WEAPON_CARBINERIFLE").Trim().ToUpperInvariant();
+                if (rifle.StartsWith("WEAPON_")) TrunkRifleWeapon = rifle;
+                int defaultAmmo = 180;
+                foreach (KeyValuePair<string, int> w in LoadoutWeapons)
+                    if (w.Key == TrunkRifleWeapon && w.Value > 0) defaultAmmo = w.Value;
+                TrunkRifleAmmo = ReadInt(ini, "Trunk", "RifleAmmo", defaultAmmo, 1, 9999);
+                if (!ini.DoesKeyExist("Trunk", "SpikeStripModel")) ini.Write("Trunk", "SpikeStripModel", "p_ld_stinger_s");
+                string spike = ini.ReadString("Trunk", "SpikeStripModel", "p_ld_stinger_s").Trim();
+                if (spike.Length > 0) SpikeStripModel = spike;
+                FlareBurnSeconds = ReadInt(ini, "Trunk", "FlareBurnSeconds", 240, 20, 1800);
+                FieldTestFalseNegativePercent = ReadInt(ini, "Trunk", "FieldTestFalseNegativePercent", 5, 0, 50);
             }
             catch (Exception ex)
             {

@@ -118,6 +118,7 @@ namespace DELIB_Interactions
             float cursorX = NativeFunction.Natives.GET_CONTROL_NORMAL<float>(0, 239) * res.Width;
             float cursorY = NativeFunction.Natives.GET_CONTROL_NORMAL<float>(0, 240) * res.Height;
             var cursor = new PointF(cursorX, cursorY);
+            _cursor = cursor;
 
             int hovered = -1;
             for (int i = 0; i < labels.Length; i++)
@@ -249,6 +250,11 @@ namespace DELIB_Interactions
             // K9 only when a partner is actually out. Missing DELIB_K9 or a failed API call hides it.
             if (K9Bridge.IsPartnerEquipped())
                 items.Add(new SelfItem { Label = "K9  >", Page = PageK9 });
+            // Trunk gear (DLMT-40): a spike strip taken from the trunk is laid from here, where you stand.
+            if (TrunkMenu.CarryingSpikeStrip)
+                items.Add(new SelfItem { Label = "Deploy Spike Strip", Run = TrunkMenu.DeploySpikeStrip });
+            if (TrunkMenu.SpikeStripNear(6f))
+                items.Add(new SelfItem { Label = "Pick Up Spike Strip", Run = TrunkMenu.PickUpSpikeStrip });
             items.Add(new SelfItem { Label = "Equipment  >", Page = PageEquipment });
         }
 
@@ -416,6 +422,8 @@ namespace DELIB_Interactions
                 g.DrawRectangle(hintRect, Color.FromArgb(170, 4, 10, 16));
                 g.DrawText("DELIB Interactions SELF  -  click an option  -  release " + Config.InteractionKey + " to close",
                     "Arial", 12f, new PointF(hintRect.X + 14f, hintRect.Y + 5f), Color.FromArgb(235, 200, 220, 235));
+
+                DrawCursorOverlay(g, _cursor); // last: above the panel (DLMT-39 cursor fix)
             }
             catch (Exception ex)
             {

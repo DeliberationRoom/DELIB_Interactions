@@ -94,3 +94,12 @@ plugins\LSPDFR\DELIB_Interactions\hand.png
 plugins\LSPDFR\DELIB_Interactions\hand_active.png
 plugins\LSPDFR\DELIB_Interactions\hand_far.png
 ```
+
+
+## Radial menu and trunk gear (DLMT-39 / DLMT-40)
+- Hold Left Alt and hover a hand: options now sit in a navy/gold radial around the hand (same spot and size as the old panel). The hovered slice turns gold. More than 8 options are paged with a "More" slice. The cursor is drawn on top of the menu.
+- Trunk: stand at the back of a police vehicle, hold Left Alt, hover the car's hand, click "Trunk Gear". The trunk opens and the radial switches to: Equip/Stow Rifle, Field Test, Take/Return/Pick Up Spikes, Set/Pick Up Cones, Light/Put Out Flares, Close Trunk, Back.
+- Spike strip: take it from the trunk, then LShift + Left Alt > "Deploy Spike Strip" lays it in front of you across the way you face. Pick it up from the same menu.
+- Field Test tests suspected narcotics found with a Left Alt Search / Search Vehicle (last 45 min, within 40 m). Results are published on DELIB_Interactions.FieldTestApi and sent to any loaded AddCharge/SuggestCharge(Ped, string) hook.
+- [Trunk] in DELIB_Interactions.ini: Enabled, RifleOnlyFromTrunk (default true: the duty loadout skips the rifle), RifleWeapon, RifleAmmo, SpikeStripModel, FlareBurnSeconds, FieldTestFalseNegativePercent.
+- No new keybinds.

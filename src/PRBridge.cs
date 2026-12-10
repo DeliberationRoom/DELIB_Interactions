@@ -199,7 +199,8 @@ namespace DELIB_Interactions
                 result.Add(new FoundItem
                 {
                     Name = item.Value.Trim(),
-                    IsWeapon = item is PolicingRedefined.Interaction.Assets.WeaponItem
+                    IsWeapon = item is PolicingRedefined.Interaction.Assets.WeaponItem,
+                    IsDrug = item.GetType().Name.IndexOf("Drug", StringComparison.OrdinalIgnoreCase) >= 0
                 });
             }
             return result;
@@ -209,6 +210,7 @@ namespace DELIB_Interactions
         {
             internal string Name;
             internal bool IsWeapon;
+            internal bool IsDrug; // PR DrugItem (by type name, so a PR rename can't break the build)
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -235,7 +237,8 @@ namespace DELIB_Interactions
                 result.Add(new FoundItem
                 {
                     Name = item.Value.Trim(),
-                    IsWeapon = item is PolicingRedefined.Interaction.Assets.WeaponItem
+                    IsWeapon = item is PolicingRedefined.Interaction.Assets.WeaponItem,
+                    IsDrug = item.GetType().Name.IndexOf("Drug", StringComparison.OrdinalIgnoreCase) >= 0
                 });
             }
             return result;

@@ -4,13 +4,21 @@ using Rage;
 
 namespace DELIB_Interactions
 {
+    /// <summary>Normal options run an action; More and Back only page or leave a sub-menu in the radial.</summary>
+    internal enum OptionKind { Normal, More, Back }
+
     internal sealed class InteractionOption
     {
-        internal InteractionOption(string label, Action execute)
+        internal InteractionOption(string label, Action execute) : this(label, execute, OptionKind.Normal) { }
+
+        internal InteractionOption(string label, Action execute, OptionKind kind)
         {
             Label = label;
             Execute = execute;
+            Kind = kind;
         }
+
+        internal OptionKind Kind { get; private set; }
 
         internal string Label { get; private set; }
         internal Action Execute { get; private set; }

@@ -13,6 +13,7 @@ namespace DELIB_Interactions
         internal bool InRange;
         internal string[] Options;
         internal int HoveredOption = -1;
+        internal string Title; // sub-menu name and/or page, drawn above the radial
     }
 
     internal static partial class InteractionEngine
@@ -332,12 +333,14 @@ namespace DELIB_Interactions
                     _cursor = new PointF(startRes.Width / 2f, startRes.Height / 2f);
                     // Swallow any button already held when interaction mode opens.
                     _wasMouseDown = true;
+                    ResetRadialNav(); // every open starts on the main radial, page 1
                 }
                 _active = true;
                 SuppressControls();
 
-                if (!scanned || Game.GameTime - lastScan > 250)
+                if (!scanned || Game.GameTime - lastScan > 250 || _forceRescan)
                 {
+                    _forceRescan = false;
                     Scan(player, candidates);
                     lastScan = Game.GameTime;
                     scanned = true;
@@ -431,6 +434,8 @@ namespace DELIB_Interactions
                     Vehicle vehicle = entity as Vehicle;
                     if (vehicle != null) options = InteractionApi.GetVehicleOptions(vehicle);
                 }
+                List<InteractionOption> subOptions = SubMenuOptionsFor(entity);
+                if (subOptions != null) options = subOptions;
                 if (options == null || options.Count == 0) continue;
                 candidates.Add(new Candidate { Entity = entity, Options = options });
             }
@@ -465,43 +470,52 @@ namespace DELIB_Interactions
 
             var dots = new List<InteractionDot>();
             var dotCandidates = new List<Candidate>();
+            var dotOptions = new List<List<InteractionOption>>();
             foreach (Candidate candidate in candidates)
             {
                 if (candidate.Entity == null || !candidate.Entity.Exists()) continue;
                 PointF screen;
                 if (!WorldToScreen(candidate.Entity.Position, camPos, right, forward, up, tanX, tanY, res, out screen))
                     continue;
-                var labels = new string[candidate.Options.Count];
-                for (int i = 0; i < labels.Length; i++) labels[i] = candidate.Options[i].Label;
+                string pageInfo;
+                List<InteractionOption> visible = VisibleOptions(candidate.Entity, candidate.Options, out pageInfo);
+                var labels = new string[visible.Count];
+                for (int i = 0; i < labels.Length; i++) labels[i] = visible[i].Label;
                 // The vehicle the player occupies is always within reach.
                 bool inRange = candidate.Entity == player.CurrentVehicle ||
-                    candidate.Entity.Position.DistanceTo(player.Position) <= Config.InteractionDistance;
-                dots.Add(new InteractionDot { Screen = screen, Options = labels, InRange = inRange });
+                    candidate.Entity.Position.DistanceTo(player.Position) <= Config.InteractionDistance ||
+                    TrunkMenu.AtTrunk(candidate.Entity as Vehicle); // standing at the back of a patrol car (centre is out of reach)
+                string title = SubTitleFor(candidate.Entity);
+                if (pageInfo != null) title = (title != null ? title + "  " : "") + pageInfo;
+                dots.Add(new InteractionDot { Screen = screen, Options = labels, InRange = inRange, Title = title });
                 dotCandidates.Add(candidate);
+                dotOptions.Add(visible);
             }
 
-            // Focus the in-range dot closest to the cursor; keep the current focus
-            // while the cursor travels across its option panel.
+            // Keep the current focus while the cursor is anywhere on its radial (slices cover other hands);
+            // otherwise focus the in-range hand closest to the cursor.
             int focusIndex = -1;
-            float best = FocusRadius;
-            for (int i = 0; i < dots.Count; i++)
-            {
-                if (!dots[i].InRange) continue;
-                float dx = dots[i].Screen.X - cursor.X;
-                float dy = dots[i].Screen.Y - cursor.Y;
-                float dist = (float)Math.Sqrt(dx * dx + dy * dy);
-                if (dist < best) { best = dist; focusIndex = i; }
-            }
-            if (focusIndex < 0 && _focusedEntity != null)
+            if (_focusedEntity != null)
             {
                 for (int i = 0; i < dotCandidates.Count; i++)
                 {
                     if (dotCandidates[i].Entity == _focusedEntity)
                     {
-                        if (dots[i].InRange &&
-                            GetPanelBounds(dots[i].Screen, dots[i].Options).Contains(cursor)) focusIndex = i;
+                        if (dots[i].InRange && InsideRadial(dots[i].Screen, cursor)) focusIndex = i;
                         break;
                     }
+                }
+            }
+            if (focusIndex < 0)
+            {
+                float best = FocusRadius;
+                for (int i = 0; i < dots.Count; i++)
+                {
+                    if (!dots[i].InRange) continue;
+                    float dx = dots[i].Screen.X - cursor.X;
+                    float dy = dots[i].Screen.Y - cursor.Y;
+                    float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+                    if (dist < best) { best = dist; focusIndex = i; }
                 }
             }
             _focusedEntity = focusIndex >= 0 ? dotCandidates[focusIndex].Entity : null;
@@ -510,21 +524,24 @@ namespace DELIB_Interactions
             {
                 InteractionDot focused = dots[focusIndex];
                 focused.Focused = true;
-                for (int i = 0; i < focused.Options.Length; i++)
-                {
-                    if (GetOptionRect(focused.Screen, focused.Options, i).Contains(cursor))
-                    {
-                        focused.HoveredOption = i;
-                        break;
-                    }
-                }
+                focused.HoveredOption = RadialHit(focused.Screen, focused.Options.Length, cursor);
 
                 bool clicked = mouse.IsLeftButtonDown && !_wasMouseDown;
 
                 if (clicked && focused.HoveredOption >= 0)
                 {
-                    InteractionOption option = dotCandidates[focusIndex].Options[focused.HoveredOption];
-                    if (_actionFiber != null && _actionFiber.IsAlive)
+                    InteractionOption option = dotOptions[focusIndex][focused.HoveredOption];
+                    Entity target = dotCandidates[focusIndex].Entity;
+                    if (option.Kind == OptionKind.More)
+                    {
+                        if (_pageEntity != target) { _pageEntity = target; _page = 0; }
+                        _page++;
+                    }
+                    else if (option.Kind == OptionKind.Back)
+                    {
+                        CloseSubMenu();
+                    }
+                    else if (_actionFiber != null && _actionFiber.IsAlive)
                     {
                         // One action at a time: ignore double-clicks and clicks during a running action.
                         if (Game.GameTime - _lastBusyNotice > 1500)
@@ -586,12 +603,6 @@ namespace DELIB_Interactions
             return new RectangleF(dot.X + PanelOffsetX, dot.Y - 6f + index * RowHeight, PanelWidth(labels), RowHeight - 4f);
         }
 
-        private static RectangleF GetPanelBounds(PointF dot, string[] labels)
-        {
-            return new RectangleF(dot.X - 10f, dot.Y - 16f, PanelOffsetX + PanelWidth(labels) + 26f,
-                labels.Length * RowHeight + 24f);
-        }
-
         private static void Render(object sender, GraphicsEventArgs e)
         {
             if (_selfActive) { RenderSelf(e); return; }
@@ -607,6 +618,7 @@ namespace DELIB_Interactions
                 Rage.Graphics g = e.Graphics;
                 Size res = Game.Resolution;
 
+                InteractionDot focusedDot = null;
                 foreach (InteractionDot dot in dots)
                 {
                     if (!dot.InRange)
@@ -630,43 +642,19 @@ namespace DELIB_Interactions
                         continue;
                     }
 
-                    Texture icon = _handIconActive != null ? _handIconActive : _handIcon;
-                    if (icon != null)
-                        g.DrawTexture(icon, new RectangleF(dot.Screen.X - 19f, dot.Screen.Y - 19f, 38f, 38f));
-                    else
-                        g.DrawRectangle(new RectangleF(dot.Screen.X - 7f, dot.Screen.Y - 7f, 14f, 14f),
-                            Color.FromArgb(255, 57, 130, 181));
-
-                    // Connector from the hand to the option panel.
-                    g.DrawRectangle(new RectangleF(dot.Screen.X + 12f, dot.Screen.Y - 1f, PanelOffsetX - 10f, 2f),
-                        Color.FromArgb(200, 57, 130, 181));
-
-                    // Backing card behind the option rows.
-                    float width = PanelWidth(dot.Options);
-                    g.DrawRectangle(new RectangleF(dot.Screen.X + PanelOffsetX - 6f, dot.Screen.Y - 12f,
-                        width + 12f, dot.Options.Length * RowHeight + 16f), Color.FromArgb(200, 4, 10, 16));
-
-                    for (int i = 0; i < dot.Options.Length; i++)
-                    {
-                        RectangleF rect = GetOptionRect(dot.Screen, dot.Options, i);
-                        bool hovered = i == dot.HoveredOption;
-                        g.DrawRectangle(rect, hovered
-                            ? Color.FromArgb(245, 28, 65, 92)
-                            : Color.FromArgb(235, 10, 22, 34));
-                        g.DrawRectangle(new RectangleF(rect.X, rect.Y, 3f, rect.Height), hovered
-                            ? Color.FromArgb(255, 130, 195, 240)
-                            : Color.FromArgb(255, 57, 130, 181));
-                        g.DrawText(dot.Options[i], "Arial", 14f, new PointF(rect.X + 12f, rect.Y + 3f),
-                            hovered ? Color.White : Color.FromArgb(255, 190, 210, 224));
-                    }
+                    focusedDot = dot; // drawn after every other hand so the radial sits on top
                 }
+
+                if (focusedDot != null) DrawRadial(g, focusedDot);
 
                 float hintWidth = 560f;
                 var hintRect = new RectangleF(res.Width / 2f - hintWidth / 2f, res.Height - 54f, hintWidth, 26f);
                 g.DrawRectangle(hintRect, Color.FromArgb(170, 4, 10, 16));
-                g.DrawText("DELIB Interactions  -  hover a hand, click an option  -  release " +
+                g.DrawText("DELIB Interactions  -  hover a hand, click a slice  -  release " +
                     Config.InteractionKey + " to exit", "Arial", 12f,
                     new PointF(hintRect.X + 14f, hintRect.Y + 5f), Color.FromArgb(235, 200, 220, 235));
+
+                DrawCursorOverlay(g, _cursor); // last: above the menu (DLMT-39 cursor fix)
             }
             catch (Exception ex)
             {

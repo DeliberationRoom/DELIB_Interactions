@@ -236,10 +236,18 @@ namespace DELIB_Interactions
 
         private static void EnsureAll(Ped player, bool announce)
         {
-            int given = 0, toppedUp = 0, failed = 0, ok = 0;
+            int given = 0, toppedUp = 0, failed = 0, ok = 0, trunk = 0;
             var detail = new StringBuilder();
             foreach (KeyValuePair<string, int> entry in Config.LoadoutWeapons)
             {
+                // DLMT-40: the rifle is taken from the patrol car trunk instead of being handed out on duty.
+                if (Config.TrunkEnabled && Config.TrunkRifleOnly &&
+                    string.Equals(entry.Key, Config.TrunkRifleWeapon, StringComparison.OrdinalIgnoreCase))
+                {
+                    trunk++;
+                    detail.Append(entry.Key).Append("=in trunk; ");
+                    continue;
+                }
                 try
                 {
                     if (EnsureWeapon(player, entry.Key, entry.Value, detail, ref given, ref toppedUp, ref failed)) ok++;
@@ -251,7 +259,7 @@ namespace DELIB_Interactions
                     Game.LogTrivial("[DELIB_Interactions] loadout: '" + entry.Key + "' failed: " + ex.Message);
                 }
             }
-            int total = Config.LoadoutWeapons.Count;
+            int total = Config.LoadoutWeapons.Count - trunk;
             Game.LogTrivial("[DELIB_Interactions] duty loadout: " + ok + "/" + total + " present, " + given + " given, " +
                 toppedUp + " ammo topped up, " + failed + " failed. " + detail);
 
@@ -261,6 +269,20 @@ namespace DELIB_Interactions
             else if (given > 0 || announce)
                 Game.DisplayNotification("~y~DELIB Interactions~w~: duty loadout " + ok + "/" + total +
                     " weapons present" + (failed > 0 ? " (" + failed + " missing)." : "."));
+        }
+
+        /// <summary>Trunk menu: give one weapon with exactly this much ammo (plus the configured flashlight).</summary>
+        internal static bool GiveFromTrunk(Ped player, string name, int ammo)
+        {
+            var detail = new StringBuilder();
+            int given = 0, toppedUp = 0, failed = 0;
+            bool ok = EnsureWeapon(player, name, ammo, detail, ref given, ref toppedUp, ref failed);
+            if (ok)
+            {
+                try { NativeFunction.Natives.SET_PED_AMMO(player, Game.GetHashKey(name), Math.Max(1, ammo)); } catch { }
+            }
+            Game.LogTrivial("[DELIB_Interactions] trunk: " + detail);
+            return ok;
         }
 
         private static void AddFlashlight(Ped player, string name, uint weaponHash)
