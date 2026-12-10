@@ -37,6 +37,12 @@ namespace DELIB_Interactions
         internal static int FieldTestMinutes = 45;        // how long a find stays on the Field Test list
         internal static int FieldTestRangeMeters = 40;    // find (or the person / car it came from) must be this close to the player
         internal static bool FieldTestWatchPR = true;     // pick up Policing Redefined's own pat-downs and vehicle searches
+        // [Grab]: wheel Grab / Release use Policing Redefined's own escort. Empty = read PR's keybinds from
+        // plugins\LSPDFR\PolicingRedefined\Settings\InteractionSettings.ini (KeybindGrab / KeybindOpenMenu).
+        internal static string PRGrabKey = "";
+        internal static string PRGrabModifier = "";
+        internal static string PRReleaseKey = "";
+        internal static string PRReleaseModifier = "";
 
         /// <summary>"WEAPON_X:ammo,WEAPON_Y:ammo" -> list. Bad entries are skipped; ammo is clamped to 0-9999.</summary>
         internal static List<KeyValuePair<string, int>> ParseLoadout(string text)
@@ -168,6 +174,15 @@ namespace DELIB_Interactions
                 FieldTestMinutes = ReadInt(ini, "Trunk", "FieldTestMinutes", 45, 5, 240);
                 FieldTestRangeMeters = ReadInt(ini, "Trunk", "FieldTestRangeMeters", 40, 10, 150);
                 FieldTestWatchPR = ReadBool(ini, "Trunk", "FieldTestWatchPR", true);
+
+                if (!ini.DoesKeyExist("Grab", "PRGrabKey")) ini.Write("Grab", "PRGrabKey", "");
+                PRGrabKey = ini.ReadString("Grab", "PRGrabKey", "").Trim();
+                if (!ini.DoesKeyExist("Grab", "PRGrabModifier")) ini.Write("Grab", "PRGrabModifier", "");
+                PRGrabModifier = ini.ReadString("Grab", "PRGrabModifier", "").Trim();
+                if (!ini.DoesKeyExist("Grab", "PRReleaseKey")) ini.Write("Grab", "PRReleaseKey", "");
+                PRReleaseKey = ini.ReadString("Grab", "PRReleaseKey", "").Trim();
+                if (!ini.DoesKeyExist("Grab", "PRReleaseModifier")) ini.Write("Grab", "PRReleaseModifier", "");
+                PRReleaseModifier = ini.ReadString("Grab", "PRReleaseModifier", "").Trim();
             }
             catch (Exception ex)
             {

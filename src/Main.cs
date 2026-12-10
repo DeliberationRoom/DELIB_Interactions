@@ -35,6 +35,7 @@ namespace DELIB_Interactions
             InteractionEngine.Start();
             Loadout.Start();
             PrSearchWatch.Start();
+            try { PrGrab.LogKeybinds(); } catch { }
             Game.LogTrivial("[DELIB_Interactions] v" + typeof(Main).Assembly.GetName().Version +
                 " loaded. Hold " + Config.InteractionKey + " to interact.");
         }

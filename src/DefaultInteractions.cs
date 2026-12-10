@@ -8,8 +8,6 @@ namespace DELIB_Interactions
 {
     internal static class DefaultInteractions
     {
-        private static Ped _grabbedPed;
-
         internal static void Register()
         {
             // First in the list: only shown when DLIB_callouts has a conversation waiting for this ped.
@@ -20,7 +18,7 @@ namespace DELIB_Interactions
             InteractionApi.RegisterPedInteraction("Arrest", CanArrest, Arrest);
             InteractionApi.RegisterPedInteraction("Search", CanSearch, Search);
             InteractionApi.RegisterPedInteraction("Grab", CanGrab, Grab);
-            InteractionApi.RegisterPedInteraction("Release", IsGrabbed, ReleaseGrab);
+            InteractionApi.RegisterPedInteraction("Release", CanRelease, Release);
             InteractionApi.RegisterPedInteraction("Uncuff", CanUncuff, Uncuff);
             InteractionApi.RegisterPedInteraction("Check ID", CanCheckId, CheckId);
             InteractionApi.RegisterPedInteraction("Place in Vehicle", CanPlaceInVehicle, PlaceInVehicle);
@@ -103,16 +101,9 @@ namespace DELIB_Interactions
             if (K9Bridge.ToggleStayFollow() == null) Game.DisplayNotification(K9Missing);
         }
 
-        /// <summary>Called on unload: let go of anyone we are still holding.</summary>
+        /// <summary>Called on unload. (Escorting is Policing Redefined's job now; nothing of ours to release.)</summary>
         internal static void Cleanup()
         {
-            try
-            {
-                Ped held = _grabbedPed;
-                if (held != null) ReleaseGrab(held);
-                else _grabbedPed = null;
-            }
-            catch { }
             try { TrunkMenu.Cleanup(); } catch { }
             lock (ActionLock) { _actionBusy = false; }
         }
@@ -138,8 +129,6 @@ namespace DELIB_Interactions
         }
 
         private static bool IsAlive(Ped ped) { return ped.Exists() && ped.IsAlive && ped.IsHuman; }
-        private static bool IsGrabbed(Ped ped) { return _grabbedPed != null && _grabbedPed.Exists() && ped == _grabbedPed; }
-        private static bool CanGrab(Ped ped) { return IsAlive(ped) && !IsGrabbed(ped); }
 
         // Arrest / Search go through Policing Redefined so PR and LSPDFR treat the ped as
         // properly arrested (escort, place in vehicle, transport/jail) and the search shows
@@ -260,8 +249,6 @@ namespace DELIB_Interactions
                     Game.DisplayNotification("~y~DELIB Interactions~w~: this person is already under arrest.");
                     return;
                 }
-                // Never hand PR a ped we are still holding with Grab.
-                if (IsGrabbed(ped)) ReleaseGrab(ped);
 
                 // 1) PR's own animated arrest (suspect turns, officer cuffs, cuffs prop).
                 bool prStarted = false;
@@ -436,188 +423,17 @@ namespace DELIB_Interactions
                 EndAction();
             }
         }
-        // Verified escort poses (GTA Explorer / GtaHash / FiveForge). arrested_spin_* is a one-shot turn, not a hold.
-        private const string CuffWalkDict = "anim@move_m@prisoner_cuffed";
-        private const string CuffWalkClip = "idle";
-        private const string CuffIdleDict = "mp_arresting";
-        private const string CuffIdleClip = "idle";
-        private static string _grabAnimDict;
-        private static string _grabAnimClip;
+        // ---------------- Grab / Release: Policing Redefined's own escort ----------------
+        // The old custom grab-and-walk (attach the ped to the player + cuffed walk clip) is gone, so it can't
+        // fight PR. Grab sends PR's grab keybind (LShift+G by default) and Release sends PR's let-go key
+        // (PR's open-menu key, E by default). See PrGrab.
 
-        private static void Grab(Ped ped)
-        {
-            if (!ped.Exists() || ped.IsDead) return;
-            try
-            {
-                // PedAPI exposes IsPedGrabbed only — no public StartGrab/Escort — so we attach ourselves.
-                if (PRBridge.IsPedGrabbed(ped) && !IsGrabbed(ped))
-                {
-                    Game.DisplayNotification("~y~DELIB Interactions~w~: Policing Redefined is already escorting this person.");
-                    return;
-                }
-                if (_grabbedPed != null && _grabbedPed.Exists()) ReleaseGrab(_grabbedPed);
-                Ped player = Game.LocalPlayer.Character;
-                if (player == null || !player.Exists()) return;
-                if (ped.Tasks != null) ped.Tasks.ClearImmediately();
-                try { NativeFunction.Natives.CLEAR_PED_TASKS_IMMEDIATELY(ped); } catch { }
-                try { NativeFunction.Natives.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true); } catch { }
+        private static bool IsPrGrabbed(Ped ped) { return ped != null && ped.Exists() && PRBridge.IsPedGrabbed(ped); }
+        private static bool CanGrab(Ped ped) { return IsAlive(ped) && IsNotPlayer(ped) && !IsPrGrabbed(ped); }
+        private static bool CanRelease(Ped ped) { return ped != null && ped.Exists() && IsNotPlayer(ped) && IsPrGrabbed(ped); }
 
-                // Attach to the player's root (bone 0), not SKEL_Pelvis (11816). The pelvis bone's local
-                // axes are not upright, so rotation 0,0,0 there laid the ped horizontal at the waist.
-                // Entity space: X = right, Y = forward, Z = up. 0.35/0.4/0 is side-by-side at the right arm.
-                NativeFunction.Natives.ATTACH_ENTITY_TO_ENTITY(ped, player, 0,
-                    0.35f, 0.4f, 0f, 0f, 0f, 0f, false, false, false, true, 2, true);
-
-                _grabbedPed = ped;
-                Ped held = ped;
-                GameFiber.StartNew(delegate { StartGrabAnim(held); }, "DELIB_Interactions grab anim");
-                Game.DisplayNotification("~b~DELIB Interactions~w~: escorting. Use Release to let go.");
-            }
-            catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] grab failed: " + ex); }
-        }
-
-        // PR-style escort: the held ped stays attached beside the player (so it can't drift or be
-        // pushed off), but its legs follow the player's movement: the cuffed walk clip plays while the
-        // player moves (anim rate matched to the player's speed) and the cuffed idle plays while the
-        // player stands still. Before this, one looping clip played and the ped slid along.
-        private const string CuffWalkMoveClip = "walk";
-        private const float EscortWalkSpeed = 1.25f; // m/s the walk clip is authored at (approx.)
-        private const float EscortMovingAbove = 0.35f; // m/s player speed that counts as walking
-
-        private static void StartGrabAnim(Ped ped)
-        {
-            try
-            {
-                if (ped == null || !ped.Exists() || _grabbedPed != ped) return;
-                bool cuffDict = LoadAnimDict(CuffWalkDict);
-                bool arrestDict = LoadAnimDict(CuffIdleDict);
-                if (!cuffDict && !arrestDict)
-                {
-                    Game.LogTrivial("[DELIB_Interactions] grab: both escort dicts failed to load.");
-                    return;
-                }
-                Game.LogTrivial("[DELIB_Interactions] grab: attach root offset 0.35,0.4,0 rot 0,0,0, escort walk/idle follows player movement.");
-
-                bool? moving = null; // last state we played
-                uint lastLog = 0;
-                while (ped.Exists() && _grabbedPed == ped && ped.IsAlive)
-                {
-                    Ped player = Game.LocalPlayer.Character;
-                    if (player == null || !player.Exists()) break;
-                    bool attached = true;
-                    try { attached = NativeFunction.Natives.IS_ENTITY_ATTACHED_TO_ENTITY<bool>(ped, player); } catch { }
-                    if (!attached) { Game.LogTrivial("[DELIB_Interactions] grab: ped no longer attached; escort anim loop stopped."); break; }
-                    float speed = 0f;
-                    try { speed = NativeFunction.Natives.GET_ENTITY_SPEED<float>(player); } catch { }
-                    bool nowMoving = speed > EscortMovingAbove;
-
-                    if (moving != nowMoving || !IsPlayingGrabClip(ped))
-                    {
-                        if (nowMoving) PlayEscortClip(ped, true, cuffDict, arrestDict);
-                        else PlayEscortClip(ped, false, cuffDict, arrestDict);
-                        moving = nowMoving;
-                        if (Game.GameTime - lastLog > 10000)
-                        {
-                            lastLog = Game.GameTime;
-                            Game.LogTrivial("[DELIB_Interactions] grab: escort clip " + _grabAnimDict + "/" + _grabAnimClip +
-                                " (player speed " + speed.ToString("0.0") + ").");
-                        }
-                    }
-                    if (nowMoving && !string.IsNullOrEmpty(_grabAnimDict))
-                    {
-                        // Match the leg cadence to the player: slow walk .. jog.
-                        float rate = Math.Max(0.6f, Math.Min(2.2f, speed / EscortWalkSpeed));
-                        try { NativeFunction.Natives.SET_ENTITY_ANIM_SPEED(ped, _grabAnimDict, _grabAnimClip, rate); } catch { }
-                    }
-                    GameFiber.Sleep(100);
-                }
-            }
-            catch (System.Threading.ThreadAbortException) { }
-            catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] grab anim failed: " + ex.Message); }
-        }
-
-        private static bool IsPlayingGrabClip(Ped ped)
-        {
-            if (string.IsNullOrEmpty(_grabAnimDict)) return false;
-            try { return NativeFunction.Natives.IS_ENTITY_PLAYING_ANIM<bool>(ped, _grabAnimDict, _grabAnimClip, 3); }
-            catch { return false; }
-        }
-
-        /// <summary>Walk or idle escort clip. Tries the prisoner_cuffed set first, then mp_arresting.</summary>
-        private static void PlayEscortClip(Ped ped, bool walk, bool cuffDict, bool arrestDict)
-        {
-            string oldDict = _grabAnimDict, oldClip = _grabAnimClip;
-            string[][] options = walk
-                ? new[] { new[] { CuffWalkDict, CuffWalkMoveClip }, new[] { CuffIdleDict, "walk" } }
-                : new[] { new[] { CuffWalkDict, CuffWalkClip }, new[] { CuffIdleDict, CuffIdleClip } };
-            foreach (string[] o in options)
-            {
-                if (o[0] == CuffWalkDict && !cuffDict) continue;
-                if (o[0] == CuffIdleDict && !arrestDict) continue;
-                if (!PlayGrabAnim(ped, o[0], o[1])) continue;
-                GameFiber.Yield();
-                bool playing = false;
-                try { playing = NativeFunction.Natives.IS_ENTITY_PLAYING_ANIM<bool>(ped, o[0], o[1], 3); } catch { }
-                if (!playing) continue; // clip missing from this dict: try the next one
-                if (!string.IsNullOrEmpty(oldDict) && (oldDict != o[0] || oldClip != o[1]))
-                {
-                    try { NativeFunction.Natives.STOP_ANIM_TASK(ped, oldDict, oldClip, 4f); } catch { }
-                }
-                _grabAnimDict = o[0];
-                _grabAnimClip = o[1];
-                return;
-            }
-        }
-
-        private static bool PlayGrabAnim(Ped ped, string dict, string clip)
-        {
-            if (ped == null || !ped.Exists() || !LoadAnimDict(dict)) return false;
-            try
-            {
-                NativeFunction.Natives.TASK_PLAY_ANIM(ped, dict, clip, 8f, -8f, -1, 1, 0f, false, false, false);
-                NativeFunction.Natives.SET_PED_KEEP_TASK(ped, true);
-                return true;
-            }
-            catch { return false; }
-        }
-
-        private static bool LoadAnimDict(string dict)
-        {
-            try
-            {
-                NativeFunction.Natives.REQUEST_ANIM_DICT(dict);
-                uint deadline = Game.GameTime + 1500;
-                while (!NativeFunction.Natives.HAS_ANIM_DICT_LOADED<bool>(dict) && Game.GameTime < deadline)
-                    GameFiber.Yield();
-                return NativeFunction.Natives.HAS_ANIM_DICT_LOADED<bool>(dict);
-            }
-            catch { return false; }
-        }
-
-        private static void ReleaseGrab(Ped ped)
-        {
-            try
-            {
-                if (ped != null && ped.Exists())
-                {
-                    try
-                    {
-                        if (!string.IsNullOrEmpty(_grabAnimDict))
-                            NativeFunction.Natives.STOP_ANIM_TASK(ped, _grabAnimDict, _grabAnimClip, 2f);
-                    }
-                    catch { }
-                    try { NativeFunction.Natives.CLEAR_PED_TASKS(ped); } catch { }
-                    try { NativeFunction.Natives.SET_PED_KEEP_TASK(ped, false); } catch { }
-                    try { NativeFunction.Natives.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, false); } catch { }
-                    NativeFunction.Natives.DETACH_ENTITY(ped, true, true);
-                }
-                if (_grabbedPed == ped) _grabbedPed = null;
-                _grabAnimDict = null;
-                _grabAnimClip = null;
-                Game.LogTrivial("[DELIB_Interactions] grab released.");
-            }
-            catch (Exception ex) { Game.LogTrivial("[DELIB_Interactions] release failed: " + ex); }
-        }
+        private static void Grab(Ped ped) { PrGrab.StartEscort(ped); }
+        private static void Release(Ped ped) { PrGrab.ReleaseEscort(ped); }
 
         // ---------------- Uncuff ----------------
 
@@ -637,7 +453,6 @@ namespace DELIB_Interactions
                     Game.DisplayNotification("~y~DELIB Interactions~w~: this person isn't cuffed.");
                     return;
                 }
-                if (IsGrabbed(ped)) ReleaseGrab(ped);
                 Ped player = Game.LocalPlayer.Character;
 
                 bool viaPr = PRBridge.IsLoaded() && PRBridge.Uncuff(ped, player);
@@ -762,7 +577,7 @@ namespace DELIB_Interactions
                     Game.DisplayNotification("~y~DELIB Interactions~w~: cuff the suspect first.");
                     return;
                 }
-                if (!IsGrabbed(ped) && PRBridge.IsPedGrabbed(ped))
+                if (PRBridge.IsPedGrabbed(ped))
                 {
                     Game.DisplayNotification("~y~DELIB Interactions~w~: you're escorting this suspect with Policing Redefined. Use PR's place-in-vehicle or let go first.");
                     return;
@@ -775,7 +590,6 @@ namespace DELIB_Interactions
                     return;
                 }
                 int seat = FreeRearSeat(vehicle);
-                if (IsGrabbed(ped)) ReleaseGrab(ped);
 
                 ped.BlockPermanentEvents = true;
                 ped.Tasks.EnterVehicle(vehicle, 10000, seat);
