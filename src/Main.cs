@@ -34,12 +34,14 @@ namespace DELIB_Interactions
             DefaultInteractions.Register();
             InteractionEngine.Start();
             Loadout.Start();
+            PrSearchWatch.Start();
             Game.LogTrivial("[DELIB_Interactions] v" + typeof(Main).Assembly.GetName().Version +
                 " loaded. Hold " + Config.InteractionKey + " to interact.");
         }
 
         private static void StopSession()
         {
+            try { PrSearchWatch.Stop(); } catch { }
             try { Loadout.Stop(); } catch { }
             try { InteractionEngine.Stop(); } catch { }
             try { DefaultInteractions.Cleanup(); } catch { }

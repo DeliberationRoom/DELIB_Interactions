@@ -414,7 +414,7 @@ namespace DELIB_Interactions
                     return;
                 }
                 Game.LogTrivial("[DELIB_Interactions] search found " + items.Count + " item(s).");
-                FieldTest.RecordSearch(ped, null, items);
+                FieldTest.RecordSearch(ped, null, items, "Left Alt search");
                 ShowItems("Search results", items);
             }
             catch (System.Threading.ThreadAbortException) { throw; }
@@ -886,7 +886,7 @@ namespace DELIB_Interactions
                         "~n~~c~(Install Policing Redefined for full vehicle contents.)");
                     return;
                 }
-                FieldTest.RecordSearch(null, vehicle, items);
+                FieldTest.RecordSearch(null, vehicle, items, "Left Alt vehicle search");
                 ShowItems("Vehicle search: " + vehicle.Model.Name, items);
             }
             catch (System.Threading.ThreadAbortException) { throw; }

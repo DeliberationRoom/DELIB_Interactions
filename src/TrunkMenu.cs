@@ -96,7 +96,7 @@ namespace DELIB_Interactions
             bool hasRifle = player != null && player.Exists() && HasRifle(player);
             list.Add(new InteractionOption(hasRifle ? "Stow Rifle" : "Equip Rifle", delegate { ToggleRifle(v); }));
 
-            int pending = player != null && player.Exists() ? FieldTest.PendingCount(player.Position, 40f) : 0;
+            int pending = player != null && player.Exists() ? FieldTest.PendingCount(player.Position, Config.FieldTestRangeMeters) : 0;
             list.Add(new InteractionOption(pending > 0 ? "Field Test (" + pending + ")" : "Field Test", delegate { RunFieldTest(v); }));
 
             string spikeLabel = _carryingSpikes ? "Return Spikes" : (SpikeExists() ? "Pick Up Spikes" : "Take Spikes");
@@ -166,10 +166,10 @@ namespace DELIB_Interactions
         {
             Ped player = Game.LocalPlayer.Character;
             if (!PlayerOk(player)) return;
-            List<FieldTest.Sample> pending = FieldTest.Pending(player.Position, 40f);
+            List<FieldTest.Sample> pending = FieldTest.Pending(player.Position, Config.FieldTestRangeMeters);
             if (pending.Count == 0)
             {
-                Game.DisplayNotification("~b~Field Test~w~: nothing to test. Narcotics found with a Left Alt ~y~Search~w~ or ~y~Search Vehicle~w~ show up here.");
+                Game.DisplayNotification("~b~Field Test~w~: nothing to test. Narcotics found by a Left Alt ~y~Search~w~ or a Policing Redefined search show up here.");
                 return;
             }
             Game.DisplaySubtitle("~b~Running NIK field test on " + pending.Count + " sample(s)...", 4000);

@@ -196,21 +196,120 @@ namespace DELIB_Interactions
             foreach (var item in items)
             {
                 if (item == null || string.IsNullOrWhiteSpace(item.Value)) continue;
-                result.Add(new FoundItem
-                {
-                    Name = item.Value.Trim(),
-                    IsWeapon = item is PolicingRedefined.Interaction.Assets.WeaponItem,
-                    IsDrug = item.GetType().Name.IndexOf("Drug", StringComparison.OrdinalIgnoreCase) >= 0
-                });
+                result.Add(MakeFound(item));
             }
             return result;
         }
 
         internal struct FoundItem
         {
-            internal string Name;
-            internal bool IsWeapon;
-            internal bool IsDrug; // PR DrugItem (by type name, so a PR rename can't break the build)
+            internal string Name;   // as PR shows it, with its ~r~ colour codes
+            internal string Plain;  // same without colour codes
+            internal bool IsWeapon; // WeaponItem / FirearmItem
+            internal bool IsDrug;   // DrugItem (by type name, so a PR rename can't break the build)
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex ColourCodes =
+            new System.Text.RegularExpressions.Regex("~[a-zA-Z]~", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        private static FoundItem MakeFound(PolicingRedefined.Interaction.Assets.SearchItem item)
+        {
+            string type = item.GetType().Name;
+            string name = item.Value.Trim();
+            return new FoundItem
+            {
+                Name = name,
+                Plain = ColourCodes.Replace(name, "").Trim(),
+                IsWeapon = item is PolicingRedefined.Interaction.Assets.WeaponItem ||
+                    type.IndexOf("Weapon", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    type.IndexOf("Firearm", StringComparison.OrdinalIgnoreCase) >= 0,
+                IsDrug = type.IndexOf("Drug", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    type.IndexOf("Narcotic", StringComparison.OrdinalIgnoreCase) >= 0
+            };
+        }
+
+        // ---- PR's own search menu (ped pat-down / vehicle search) -----------------------------------------
+
+        private static PolicingRedefined.API.PedDelegate _patDownHandler, _deadSearchedHandler;
+
+        /// <summary>PR raises OnPedPatDown (living ped) and OnDeadPedSearched after its own search menu finishes. False if PR is missing.</summary>
+        internal static bool SubscribeSearchEvents(Action<Ped> onSearched)
+        {
+            if (!IsLoaded() || onSearched == null) return false;
+            try { PrSubscribe(onSearched); return true; }
+            catch (Exception ex) { Log("SubscribeSearchEvents", ex); return false; }
+        }
+
+        internal static void UnsubscribeSearchEvents()
+        {
+            try { PrUnsubscribe(); } catch { }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void PrSubscribe(Action<Ped> cb)
+        {
+            PrUnsubscribe();
+            _patDownHandler = new PolicingRedefined.API.PedDelegate(delegate(Ped p) { cb(p); });
+            _deadSearchedHandler = new PolicingRedefined.API.PedDelegate(delegate(Ped p) { cb(p); });
+            PolicingRedefined.API.EventsAPI.OnPedPatDown += _patDownHandler;
+            PolicingRedefined.API.EventsAPI.OnDeadPedSearched += _deadSearchedHandler;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void PrUnsubscribe()
+        {
+            if (_patDownHandler != null) PolicingRedefined.API.EventsAPI.OnPedPatDown -= _patDownHandler;
+            if (_deadSearchedHandler != null) PolicingRedefined.API.EventsAPI.OnDeadPedSearched -= _deadSearchedHandler;
+            _patDownHandler = null;
+            _deadSearchedHandler = null;
+        }
+
+        internal static bool HasPedBeenPatDown(Ped ped)
+        {
+            if (!IsLoaded() || ped == null || !ped.Exists()) return false;
+            try { return PrPatDown(ped); } catch (Exception ex) { Log("GetPedHasBeenPatDown", ex); return false; }
+        }
+
+        internal static bool HasVehicleBeenSearched(Vehicle vehicle)
+        {
+            if (!IsLoaded() || vehicle == null || !vehicle.Exists()) return false;
+            try { return PrVehSearched(vehicle); } catch (Exception ex) { Log("GetHasVehicleBeenSearched", ex); return false; }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool PrPatDown(Ped ped) { return PolicingRedefined.API.PedAPI.GetPedHasBeenPatDown(ped); }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool PrVehSearched(Vehicle vehicle) { return PolicingRedefined.API.VehicleAPI.GetHasVehicleBeenSearched(vehicle); }
+
+        /// <summary>
+        /// Peds / vehicles PR already holds runtime data for. Reading this does not create data for the rest of
+        /// the world (PR's public getters create it on demand), so the watcher only asks about entities PR has
+        /// touched. Reads PR's private static table by reflection; null when PR changed its layout.
+        /// </summary>
+        internal static List<Entity> PrTrackedEntities(bool vehicles)
+        {
+            if (!IsLoaded()) return null;
+            try
+            {
+                System.Reflection.Assembly asm = typeof(PolicingRedefined.API.PedAPI).Assembly;
+                Type ctl = asm.GetType(vehicles
+                    ? "PolicingRedefined.Interaction.Assets.VehicleAttributes.VehicleRuntimeDataController"
+                    : "PolicingRedefined.Interaction.Assets.PedAttributes.PedRuntimeDataController", false);
+                if (ctl == null) return null;
+                System.Reflection.FieldInfo f = ctl.GetField("Data",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+                System.Collections.IDictionary dict = f == null ? null : f.GetValue(null) as System.Collections.IDictionary;
+                if (dict == null) return null;
+                var list = new List<Entity>(dict.Count);
+                foreach (object key in dict.Keys)
+                {
+                    Entity e = key as Entity;
+                    if (e != null) list.Add(e);
+                }
+                return list;
+            }
+            catch (Exception ex) { Log("PrTrackedEntities", ex); return null; }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -234,12 +333,7 @@ namespace DELIB_Interactions
             foreach (var item in items)
             {
                 if (item == null || string.IsNullOrWhiteSpace(item.Value)) continue;
-                result.Add(new FoundItem
-                {
-                    Name = item.Value.Trim(),
-                    IsWeapon = item is PolicingRedefined.Interaction.Assets.WeaponItem,
-                    IsDrug = item.GetType().Name.IndexOf("Drug", StringComparison.OrdinalIgnoreCase) >= 0
-                });
+                result.Add(MakeFound(item));
             }
             return result;
         }

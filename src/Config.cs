@@ -34,6 +34,9 @@ namespace DELIB_Interactions
         internal static string SpikeStripModel = "p_ld_stinger_s";
         internal static int FlareBurnSeconds = 240;
         internal static int FieldTestFalseNegativePercent = 5;
+        internal static int FieldTestMinutes = 45;        // how long a find stays on the Field Test list
+        internal static int FieldTestRangeMeters = 40;    // find (or the person / car it came from) must be this close to the player
+        internal static bool FieldTestWatchPR = true;     // pick up Policing Redefined's own pat-downs and vehicle searches
 
         /// <summary>"WEAPON_X:ammo,WEAPON_Y:ammo" -> list. Bad entries are skipped; ammo is clamped to 0-9999.</summary>
         internal static List<KeyValuePair<string, int>> ParseLoadout(string text)
@@ -162,6 +165,9 @@ namespace DELIB_Interactions
                 if (spike.Length > 0) SpikeStripModel = spike;
                 FlareBurnSeconds = ReadInt(ini, "Trunk", "FlareBurnSeconds", 240, 20, 1800);
                 FieldTestFalseNegativePercent = ReadInt(ini, "Trunk", "FieldTestFalseNegativePercent", 5, 0, 50);
+                FieldTestMinutes = ReadInt(ini, "Trunk", "FieldTestMinutes", 45, 5, 240);
+                FieldTestRangeMeters = ReadInt(ini, "Trunk", "FieldTestRangeMeters", 40, 10, 150);
+                FieldTestWatchPR = ReadBool(ini, "Trunk", "FieldTestWatchPR", true);
             }
             catch (Exception ex)
             {
