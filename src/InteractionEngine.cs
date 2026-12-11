@@ -647,12 +647,7 @@ namespace DELIB_Interactions
 
                 if (focusedDot != null) DrawRadial(g, focusedDot);
 
-                float hintWidth = 560f;
-                var hintRect = new RectangleF(res.Width / 2f - hintWidth / 2f, res.Height - 54f, hintWidth, 26f);
-                g.DrawRectangle(hintRect, Color.FromArgb(170, 4, 10, 16));
-                g.DrawText("DELIB Interactions  -  hover a hand, click a slice  -  release " +
-                    Config.InteractionKey + " to exit", "Arial", 12f,
-                    new PointF(hintRect.X + 14f, hintRect.Y + 5f), Color.FromArgb(235, 200, 220, 235));
+                HudStyle.DrawHint(g, res, "DELIB INTERACTIONS   Hover a hand, click a slice   |   Release " + Config.InteractionKey + " to exit");
 
                 DrawCursorOverlay(g, _cursor); // last: above the menu (DLMT-39 cursor fix)
             }

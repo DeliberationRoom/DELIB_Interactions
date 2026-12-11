@@ -425,14 +425,10 @@ namespace DELIB_Interactions
                 Rage.Graphics g = e.Graphics;
                 Size res = Game.Resolution;
 
-                // Same navy/gold radial as the Left Alt menu, centred on the self-menu anchor (the player).
+                // Same MDT navy radial as the Left Alt menu, centred on the self-menu anchor (the player).
                 DrawRadial(g, snap.Anchor, snap.Labels, snap.Enabled, snap.Hovered, snap.Title);
 
-                float hintWidth = 600f;
-                var hintRect = new RectangleF(res.Width / 2f - hintWidth / 2f, res.Height - 54f, hintWidth, 26f);
-                g.DrawRectangle(hintRect, Color.FromArgb(170, 4, 10, 16));
-                g.DrawText("DELIB Interactions SELF  -  click a slice  -  release " + Config.InteractionKey + " to close",
-                    "Arial", 12f, new PointF(hintRect.X + 14f, hintRect.Y + 5f), Color.FromArgb(235, 200, 220, 235));
+                HudStyle.DrawHint(g, res, "SELF MENU   Click a slice   |   Release " + Config.InteractionKey + " to close");
 
                 DrawCursorOverlay(g, _cursor); // last: above the menu (DLMT-39 cursor fix)
             }

@@ -12,6 +12,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="tests/**" />
+    <None Remove="tests/**" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All" />
     <PackageReference Include="RagePluginHook" Version="1.124.0" IncludeAssets="compile" privateAssets="all" />
     <Reference Include="LSPD First Response">

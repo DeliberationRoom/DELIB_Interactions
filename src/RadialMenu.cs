@@ -6,7 +6,7 @@ using Rage;
 namespace DELIB_Interactions
 {
     /// <summary>
-    /// DLMT-39: radial (pie) world menu drawn around the focused hand, navy/gold DELIB style, plus
+    /// DLMT-39: radial (pie) world menu drawn around the focused hand, MDT navy / blue-accent DELIB style, plus
     /// "More" paging, sub-menus (trunk) and a cursor overlay drawn last so it sits above the menu.
     /// </summary>
     internal static partial class InteractionEngine
@@ -16,15 +16,16 @@ namespace DELIB_Interactions
         private const float RadialOuter = 100f;
         private const int MaxSlices = 8;
 
-        private static readonly Color RadialNavy = Color.FromArgb(228, 11, 24, 43);
-        private static readonly Color RadialNavyDark = Color.FromArgb(240, 6, 14, 26);
-        private static readonly Color RadialGold = Color.FromArgb(245, 212, 168, 48);
-        private static readonly Color RadialGoldLine = Color.FromArgb(230, 212, 168, 48);
-        private static readonly Color RadialGoldDim = Color.FromArgb(150, 212, 168, 48);
-        private static readonly Color RadialText = Color.FromArgb(255, 226, 232, 240);
-        private static readonly Color RadialDisabled = Color.FromArgb(222, 26, 30, 36);
-        private static readonly Color RadialTextOff = Color.FromArgb(255, 118, 124, 132);
-        private static readonly Color RadialTextOnGold = Color.FromArgb(255, 10, 20, 36);
+        // MDT navy + blue accent (HudStyle), the same look as the F18 tablet and the K9 menus.
+        private static readonly Color RadialNavy = HudStyle.Card;
+        private static readonly Color RadialNavyDark = HudStyle.Panel;
+        private static readonly Color RadialGold = HudStyle.Accent;              // hovered slice / title accent
+        private static readonly Color RadialGoldLine = HudStyle.Border;          // rims
+        private static readonly Color RadialGoldDim = Color.FromArgb(200, 42, 59, 85);  // slice separators
+        private static readonly Color RadialText = HudStyle.White;
+        private static readonly Color RadialDisabled = HudStyle.Disabled;
+        private static readonly Color RadialTextOff = HudStyle.TextOff;
+        private static readonly Color RadialTextOnGold = HudStyle.Background;   // dark navy text on the accent slice
 
         private sealed class SubMenu
         {
@@ -105,16 +106,7 @@ namespace DELIB_Interactions
         /// <summary>Which slice the cursor is over (slice 0 centred at the top, clockwise), or -1.</summary>
         private static int RadialHit(PointF centre, int count, PointF p)
         {
-            if (count <= 0) return -1;
-            float dx = p.X - centre.X, dy = p.Y - centre.Y;
-            float d = (float)Math.Sqrt(dx * dx + dy * dy);
-            if (d < RadialInner || d > RadialOuter + 6f) return -1;
-            double a = Math.Atan2(dy, dx) * 180.0 / Math.PI;
-            double step = 360.0 / count;
-            double rel = a + 90.0 + step / 2.0;
-            rel = ((rel % 360.0) + 360.0) % 360.0;
-            int i = (int)(rel / step);
-            return i >= count ? count - 1 : i;
+            return Core.RadialLayout.HitSlice(p.X - centre.X, p.Y - centre.Y, count, RadialInner, RadialOuter + 6f);
         }
 
         private static bool InsideRadial(PointF centre, PointF p)
@@ -146,21 +138,15 @@ namespace DELIB_Interactions
             }
         }
 
-        private static float TextWidth(string s, float size)
+        private static float TextWidth(string s, float size, bool strong = false)
         {
-            return string.IsNullOrEmpty(s) ? 0f : s.Length * size * 0.54f;
+            return HudStyle.Width(s, strong, size);
         }
 
         /// <summary>Up to two lines of about 11 characters, split at spaces.</summary>
         private static string[] WrapLabel(string label)
         {
-            if (string.IsNullOrEmpty(label)) return new[] { "" };
-            if (label.Length <= 11) return new[] { label };
-            int best = -1;
-            for (int i = 0; i < label.Length; i++)
-                if (label[i] == ' ' && (best < 0 || Math.Abs(i - label.Length / 2) < Math.Abs(best - label.Length / 2))) best = i;
-            if (best <= 0) return new[] { label };
-            return new[] { label.Substring(0, best).TrimEnd(':', ' '), label.Substring(best + 1).Trim() };
+            return Core.RadialLayout.WrapLabel(label);
         }
 
         private static void DrawRadial(Rage.Graphics g, InteractionDot dot)
@@ -176,7 +162,7 @@ namespace DELIB_Interactions
             double step = Math.PI * 2.0 / n;
             double first = -Math.PI / 2.0 - step / 2.0;
 
-            // Slices: navy, hovered one gold.
+            // Slices: navy cards, hovered one accent.
             for (int i = 0; i < n; i++)
             {
                 bool offSlice = enabled != null && i < enabled.Length && !enabled[i];
@@ -204,9 +190,11 @@ namespace DELIB_Interactions
             else
                 g.DrawRectangle(new RectangleF(c.X - 7f, c.Y - 7f, 14f, 14f), RadialGold);
 
-            // Labels in the middle of each slice.
-            float size = n <= 6 ? 12.5f : 11.5f;
+            // Labels in the middle of each slice (measured, so they centre properly in RAGE).
+            float size = Core.RadialLayout.LabelSize(n);
             float labelR = (RadialInner + RadialOuter) / 2f + 4f;
+            float textH = HudStyle.LineHeight(false, size);
+            float lineH = size + 3f;
             for (int i = 0; i < n; i++)
             {
                 double mid = -Math.PI / 2.0 + i * step;
@@ -214,27 +202,42 @@ namespace DELIB_Interactions
                 float ly = c.Y + (float)Math.Sin(mid) * labelR;
                 string[] lines = WrapLabel(options[i]);
                 bool off = enabled != null && i < enabled.Length && !enabled[i];
-                float lineH = size + 3f;
-                float y = ly - lines.Length * lineH / 2f;
-                Color col = off ? RadialTextOff : (i == hoveredOption ? RadialTextOnGold : RadialText);
+                bool hot = i == hoveredOption && !off;
+                float y = Core.RadialLayout.BlockTop(ly, lines.Length, lineH, textH);
+                Color col = off ? RadialTextOff : (hot ? RadialTextOnGold : RadialText);
                 foreach (string line in lines)
                 {
-                    g.DrawText(line, "Arial", size, new PointF(lx - TextWidth(line, size) / 2f, y), col);
+                    HudStyle.TextCentered(g, line, hot, size, lx, y, col);
                     y += lineH;
                 }
             }
 
-            // Title (sub-menu name / page) above, full hovered label below.
-                        if (!string.IsNullOrEmpty(title))
-                g.DrawText(title, "Arial", 15f, new PointF(c.X - TextWidth(title, 15f) / 2f, c.Y - RadialOuter - 26f), RadialGold);
+            // Title (sub-menu name / page) above: small caps-style header with an accent underline.
+            if (!string.IsNullOrEmpty(title))
+            {
+                string t = title.ToUpperInvariant();
+                float tSize = 13f;
+                SizeF tm = HudStyle.Measure(t, true, tSize);
+                float tw = tm.Width + 20f, th = tm.Height + 8f;
+                var head = new RectangleF(c.X - tw / 2f, c.Y - RadialOuter - th - 10f, tw, th);
+                g.DrawRectangle(new RectangleF(head.X - 1f, head.Y - 1f, head.Width + 2f, head.Height + 2f), HudStyle.Border);
+                g.DrawRectangle(head, RadialNavyDark);
+                g.DrawRectangle(new RectangleF(head.X, head.Bottom - 2f, head.Width, 2f), RadialGold);
+                HudStyle.Text(g, t, true, tSize, head.X + 10f, Core.RadialLayout.CenterTextY(head.Y, head.Height - 2f, tm.Height), HudStyle.White);
+            }
+            // Full hovered label below in a pill (helps with wrapped / long labels).
             if (hoveredOption >= 0 && hoveredOption < n)
             {
                 string full = options[hoveredOption];
-                float w = TextWidth(full, 13f) + 20f;
-                var pill = new RectangleF(c.X - w / 2f, c.Y + RadialOuter + 8f, w, 22f);
+                bool offH = enabled != null && hoveredOption < enabled.Length && !enabled[hoveredOption];
+                SizeF fm = HudStyle.Measure(full, true, 13f);
+                float w = fm.Width + 24f, ph = fm.Height + 8f;
+                var pill = new RectangleF(c.X - w / 2f, c.Y + RadialOuter + 10f, w, ph);
+                g.DrawRectangle(new RectangleF(pill.X - 1f, pill.Y - 1f, pill.Width + 2f, pill.Height + 2f), HudStyle.Border);
                 g.DrawRectangle(pill, RadialNavyDark);
-                g.DrawRectangle(new RectangleF(pill.X, pill.Bottom - 2f, pill.Width, 2f), RadialGold);
-                g.DrawText(full, "Arial", 13f, new PointF(pill.X + 10f, pill.Y + 3f), RadialGold);
+                g.DrawRectangle(new RectangleF(pill.X, pill.Bottom - 2f, pill.Width, 2f), offH ? HudStyle.Muted : RadialGold);
+                HudStyle.Text(g, full, true, 13f, pill.X + 12f, Core.RadialLayout.CenterTextY(pill.Y, pill.Height - 2f, fm.Height),
+                    offH ? HudStyle.Muted : HudStyle.White);
             }
         }
 
