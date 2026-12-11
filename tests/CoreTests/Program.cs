@@ -17,6 +17,7 @@ internal static class Program
         Hit();
         Wrap();
         Layout();
+        Backup();
         Console.WriteLine("passed " + _pass + ", failed " + _fail);
         return _fail == 0 ? 0 : 1;
     }
@@ -55,6 +56,69 @@ internal static class Program
         Check(RadialLayout.LabelSize(4) > RadialLayout.LabelSize(8), "crowded radial uses smaller labels");
     }
 
+    private static void Walk(BackupNode n, System.Collections.Generic.List<BackupNode> all)
+    {
+        all.Add(n);
+        foreach (BackupNode c in n.Children) Walk(c, all);
+    }
+
+    private static void Backup()
+    {
+        BackupNode root = BackupMenu.Root;
+        Check(root != null && root.Id == BackupMenu.RootId && root.Kind == BackupKind.Menu, "backup root is a menu");
+        var all = new System.Collections.Generic.List<BackupNode>();
+        Walk(root, all);
+        var ids = new System.Collections.Generic.HashSet<string>();
+        foreach (BackupNode n in all)
+        {
+            Check(ids.Add(n.Id), "unique id " + n.Id);
+            Check(!string.IsNullOrEmpty(n.Label) && n.Label.Length <= 14, "short label " + n.Label);
+            Check(BackupMenu.Find(n.Id) == n, "find " + n.Id);
+            Check(BackupMenu.IsBackupPage(n.Id), "is backup page " + n.Id);
+            if (n.Kind == BackupKind.Menu || n.Kind == BackupKind.CodePicker)
+            {
+                Check(n.Children.Count > 0, "page has slices " + n.Id);
+                Check(n.Children.Count + 1 <= BackupMenu.MaxSlices, "page + Back fits one ring " + n.Id);
+                Check(!BackupMenu.Dispatches(n), "page does not dispatch " + n.Id);
+            }
+            if (n.Kind == BackupKind.Immediate)
+                Check(n.Children.Count == 0 && n.Unit != null && BackupMenu.Dispatches(n), "immediate leaf " + n.Id);
+            if (n.Kind == BackupKind.CodePicker)
+            {
+                Check(n.Children.Count == 3, "three codes " + n.Id);
+                for (int c = 0; c < n.Children.Count; c++)
+                {
+                    BackupNode k = n.Children[c];
+                    Check(k.Kind == BackupKind.Code && k.Code == c + 1 && k.Unit == n.Unit && k.Label == "Code " + (c + 1), "code slice " + k.Id);
+                    Check(BackupMenu.Parent(k.Id) == n.Id, "code parent " + k.Id);
+                }
+            }
+            if (n.Kind == BackupKind.Code) Check(n.Children.Count == 0 && BackupMenu.Dispatches(n), "code is a leaf " + n.Id);
+            if (n != root) Check(BackupMenu.Find(BackupMenu.Parent(n.Id)).Children.Contains(n), "parent owns " + n.Id);
+        }
+        Check(BackupMenu.Parent(BackupMenu.RootId) == null, "root parent -> self root");
+        Check(!BackupMenu.IsBackupPage("root") && !BackupMenu.IsBackupPage("backupx") && !BackupMenu.IsBackupPage(null), "not backup pages");
+        Check(BackupMenu.Find("nope") == null && BackupMenu.Find(null) == null, "unknown page");
+
+        // Coded units open a response-code page; single-response units send on click.
+        string[] coded = { BackupUnits.LocalPatrol, BackupUnits.StatePatrol, BackupUnits.LocalFemalePatrol, BackupUnits.StateFemalePatrol,
+            BackupUnits.LocalK9, BackupUnits.StateK9, BackupUnits.LocalSWAT, BackupUnits.NooseSWAT, BackupUnits.EMS, BackupUnits.Fire };
+        string[] now = { BackupUnits.Group, BackupUnits.Transport, BackupUnits.Tow, BackupUnits.Coroner, BackupUnits.AnimalControl,
+            BackupUnits.Panic, BackupUnits.OfficerDown, BackupUnits.Pursuit, BackupUnits.LocalAir, BackupUnits.NooseAir,
+            BackupUnits.SpikeStrips, BackupUnits.FelonyStop };
+        foreach (string u in coded)
+            Check(all.Exists(n => n.Kind == BackupKind.CodePicker && n.Unit == u), "code picker for " + u);
+        foreach (string u in now)
+            Check(all.Exists(n => n.Kind == BackupKind.Immediate && n.Unit == u) && !all.Exists(n => n.Kind == BackupKind.CodePicker && n.Unit == u), "immediate for " + u);
+
+        // Example paths.
+        Check(BackupMenu.Find("backup/patrol/local/code3").Code == 3, "Patrol > Local > Code 3");
+        Check(BackupMenu.Find("backup/ems").Kind == BackupKind.CodePicker, "EMS opens codes from the top page");
+        Check(BackupMenu.Find("backup/support/tow").Kind == BackupKind.Immediate, "Tow sends straight away");
+        Check(BackupMenu.Parent("backup/patrol/local") == "backup/patrol", "back from Local to Patrol");
+        Check(root.Children.Count == 7, "seven groups on the Backup page");
+    }
+
     private static void Layout()
     {
         Check(Near(RadialLayout.CenterTextY(100f, 40f, 20f), 110f), "centre text");
@@ -75,3 +139,4 @@ internal static class Program
         Check(a1 > 0 && a2 > a1 && a2 < 255, "fade monotonic");
     }
 }
+

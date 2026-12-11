@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using Rage;
 using Rage.Native;
+using DELIB_Interactions.Core;
 
 namespace DELIB_Interactions
 {
@@ -43,6 +44,7 @@ namespace DELIB_Interactions
         private static uint _selfBuiltAt;
         private static SelfSnapshot _selfSnap;
         private static bool _selfWasMouseDown;
+        private static bool _selfWasRightDown;
         private static uint _selfLastHint;
 
         private static bool _holdUntilKeysUp;
@@ -87,6 +89,7 @@ namespace DELIB_Interactions
                 _selfBuiltAt = 0;
                 // Swallow any button already held when the menu opens.
                 _selfWasMouseDown = true;
+                _selfWasRightDown = true;
             }
             SuppressSelfControls();
 
@@ -173,6 +176,19 @@ namespace DELIB_Interactions
                     RunSelfAction(item);
                 }
             }
+            // Right-click steps back one page (Backup > Patrol > Local > codes, K9, Equipment). Root: nothing.
+            bool rightClicked = mouse.IsRightButtonDown && !_selfWasRightDown;
+            _selfWasRightDown = mouse.IsRightButtonDown;
+            if (rightClicked && !clicked && _selfActive)
+            {
+                string up = SelfParentPage(_selfPage);
+                if (up != null)
+                {
+                    _selfPage = up;
+                    _selfRadialPage = 0;
+                    _selfBuiltAt = 0;
+                }
+            }
 
             var snap = new SelfSnapshot { Anchor = anchor, Labels = labels, Enabled = enabled, Hovered = hovered, Title = title };
             lock (Sync) { _selfSnap = snap; }
@@ -253,7 +269,10 @@ namespace DELIB_Interactions
                 {
                     case PageK9: BuildK9Page(items); break;
                     case PageEquipment: BuildEquipmentPage(items); break;
-                    default: BuildRootPage(items); break;
+                    default:
+                        if (BackupMenu.IsBackupPage(_selfPage)) BuildBackupPage(items);
+                        else BuildRootPage(items);
+                        break;
                 }
             }
             catch (Exception ex)
@@ -285,7 +304,43 @@ namespace DELIB_Interactions
                 items.Add(new SelfItem { Label = "Deploy Spike Strip", Run = TrunkMenu.DeploySpikeStrip });
             if (TrunkMenu.SpikeStripNear(6f))
                 items.Add(new SelfItem { Label = "Pick Up Spike Strip", Run = TrunkMenu.PickUpSpikeStrip });
+            // Backup (Policing Redefined): hidden when PR isn't loaded.
+            if (PRBridge.IsLoaded())
+                items.Add(new SelfItem { Label = "Backup  >", Page = BackupMenu.RootId });
             items.Add(new SelfItem { Label = "Equipment  >", Page = PageEquipment });
+        }
+
+        /// <summary>Page one step up, or null on the root.</summary>
+        private static string SelfParentPage(string page)
+        {
+            if (page == null || page == PageRoot) return null;
+            if (BackupMenu.IsBackupPage(page)) return BackupMenu.Parent(page) ?? PageRoot;
+            return PageRoot;
+        }
+
+        /// <summary>
+        /// Backup tree (src/Core/BackupMenu.cs): unit groups -> unit -> Code 1/2/3 where PR offers codes;
+        /// single-response units (Tow, Coroner, Transport, ...) send on click.
+        /// </summary>
+        private static void BuildBackupPage(List<SelfItem> items)
+        {
+            BackupNode page = BackupMenu.Find(_selfPage);
+            if (page == null || !PRBridge.IsLoaded()) { _selfPage = PageRoot; BuildRootPage(items); return; }
+            foreach (BackupNode child in page.Children)
+            {
+                BackupNode node = child;
+                if (BackupMenu.Dispatches(node))
+                    items.Add(new SelfItem { Label = node.Label, DismissMenu = true, Run = delegate { SendBackup(node); } });
+                else
+                    items.Add(new SelfItem { Label = node.Label + "  >", Page = node.Id });
+            }
+            items.Add(new SelfItem { Label = "<  Back", Page = BackupMenu.Parent(page.Id) ?? PageRoot });
+        }
+
+        private static void SendBackup(BackupNode node)
+        {
+            if (!PRBridge.DispatchBackup(node.Unit, node.Code))
+                Game.DisplayNotification("~y~DELIB Interactions~w~: Policing Redefined couldn't send that unit (see RPH log).");
         }
 
         private static void BuildK9Page(List<SelfItem> items)
@@ -428,7 +483,7 @@ namespace DELIB_Interactions
                 // Same MDT navy radial as the Left Alt menu, centred on the self-menu anchor (the player).
                 DrawRadial(g, snap.Anchor, snap.Labels, snap.Enabled, snap.Hovered, snap.Title);
 
-                HudStyle.DrawHint(g, res, "SELF MENU   Click a slice   |   Release " + Config.InteractionKey + " to close");
+                HudStyle.DrawHint(g, res, "SELF MENU   Click a slice   |   Right-click back   |   Release " + Config.InteractionKey + " to close");
 
                 DrawCursorOverlay(g, _cursor); // last: above the menu (DLMT-39 cursor fix)
             }

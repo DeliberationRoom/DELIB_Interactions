@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using LSPD_First_Response.Mod.API;
+using DELIB_Interactions.Core;
 using Rage;
 
 namespace DELIB_Interactions
@@ -338,9 +339,66 @@ namespace DELIB_Interactions
             return result;
         }
 
+        // ---- Backup (self wheel) ------------------------------------------------------------------------
+
+        /// <summary>
+        /// Sends a PR backup unit through PolicingRedefined.API.BackupDispatchAPI (the same calls PR's own
+        /// dispatch menu makes, with its radio anim and audio). code is 1..3 for coded units, ignored otherwise.
+        /// False when PR is missing, the key is unknown or PR threw.
+        /// </summary>
+        internal static bool DispatchBackup(string unit, int code)
+        {
+            if (!IsLoaded() || string.IsNullOrEmpty(unit)) return false;
+            try
+            {
+                bool ok = PrDispatchBackup(unit, code);
+                Game.LogTrivial("[DELIB_Interactions] Backup " + unit + (code > 0 ? " Code " + code : "") + (ok ? " requested" : " not mapped"));
+                return ok;
+            }
+            catch (Exception ex) { Log("DispatchBackup(" + unit + ", " + code + ")", ex); return false; }
+        }
+
+        private static bool ByCode(int code, Action c1, Action c2, Action c3)
+        {
+            if (code == 1) c1(); else if (code == 2) c2(); else if (code == 3) c3(); else return false;
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool PrDispatchBackup(string unit, int code)
+        {
+            switch (unit)
+            {
+                case BackupUnits.LocalPatrol: return ByCode(code, () => { PolicingRedefined.API.BackupDispatchAPI.RequestCode1Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestCode2Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestCode3Backup(); });
+                case BackupUnits.StatePatrol: return ByCode(code, () => { PolicingRedefined.API.BackupDispatchAPI.RequestStateCode1Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestStateCode2Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestStateCode3Backup(); });
+                case BackupUnits.LocalFemalePatrol: return ByCode(code, () => { PolicingRedefined.API.BackupDispatchAPI.RequestFemaleCode1Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestFemaleCode2Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestFemaleCode3Backup(); });
+                case BackupUnits.StateFemalePatrol: return ByCode(code, () => { PolicingRedefined.API.BackupDispatchAPI.RequestStateFemaleCode1Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestStateFemaleCode2Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestStateFemaleCode3Backup(); });
+                case BackupUnits.LocalK9: return ByCode(code, () => { PolicingRedefined.API.BackupDispatchAPI.RequestK9Code1Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestK9Code2Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestK9Code3Backup(); });
+                case BackupUnits.StateK9: return ByCode(code, () => { PolicingRedefined.API.BackupDispatchAPI.RequestStateK9Code1Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestStateK9Code2Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestStateK9Code3Backup(); });
+                case BackupUnits.LocalSWAT: return ByCode(code, () => { PolicingRedefined.API.BackupDispatchAPI.RequestSWATCode1Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestSWATCode2Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestSWATCode3Backup(); });
+                case BackupUnits.NooseSWAT: return ByCode(code, () => { PolicingRedefined.API.BackupDispatchAPI.RequestNOOSECode1Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestNOOSECode2Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestNOOSECode3Backup(); });
+                case BackupUnits.EMS: return ByCode(code, () => { PolicingRedefined.API.BackupDispatchAPI.RequestEMSCode1Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestEMSCode2Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestEMSCode3Backup(); });
+                case BackupUnits.Fire: return ByCode(code, () => { PolicingRedefined.API.BackupDispatchAPI.RequestFireCode1Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestFireCode2Backup(); }, () => { PolicingRedefined.API.BackupDispatchAPI.RequestFireCode3Backup(); });
+                case BackupUnits.Group: PolicingRedefined.API.BackupDispatchAPI.RequestGroupBackup(); return true;
+                case BackupUnits.Transport: PolicingRedefined.API.BackupDispatchAPI.RequestPoliceTransportBackup(); return true;
+                case BackupUnits.Tow: PolicingRedefined.API.BackupDispatchAPI.RequestTowServiceBackup(); return true;
+                case BackupUnits.Coroner: PolicingRedefined.API.BackupDispatchAPI.RequestCoronerBackup(); return true;
+                case BackupUnits.AnimalControl: PolicingRedefined.API.BackupDispatchAPI.RequestAnimalControlBackup(); return true;
+                case BackupUnits.Panic: PolicingRedefined.API.BackupDispatchAPI.RequestPanicBackup(); return true;
+                case BackupUnits.OfficerDown: PolicingRedefined.API.BackupDispatchAPI.RequestOfficerDownBackup(); return true;
+                case BackupUnits.Pursuit: PolicingRedefined.API.BackupDispatchAPI.RequestPursuitBackup(); return true;
+                case BackupUnits.LocalAir: PolicingRedefined.API.BackupDispatchAPI.RequestAirPursuitBackup(); return true;
+                case BackupUnits.NooseAir: PolicingRedefined.API.BackupDispatchAPI.RequestNooseAirPursuitBackup(); return true;
+                case BackupUnits.SpikeStrips: PolicingRedefined.API.BackupDispatchAPI.RequestSpikeStripsBackup(); return true;
+                case BackupUnits.FelonyStop: PolicingRedefined.API.BackupDispatchAPI.InitiateFelonyStop(); return true;
+                default: return false;
+            }
+        }
+
         private static void Log(string call, Exception ex)
         {
             Game.LogTrivial("[DELIB_Interactions] PR " + call + " failed: " + ex.GetType().Name + ": " + ex.Message);
         }
     }
 }
+
