@@ -225,20 +225,7 @@ namespace DELIB_Interactions
                 g.DrawRectangle(new RectangleF(head.X, head.Bottom - 2f, head.Width, 2f), RadialGold);
                 HudStyle.Text(g, t, true, tSize, head.X + 10f, Core.RadialLayout.CenterTextY(head.Y, head.Height - 2f, tm.Height), HudStyle.White);
             }
-            // Full hovered label below in a pill (helps with wrapped / long labels).
-            if (hoveredOption >= 0 && hoveredOption < n)
-            {
-                string full = options[hoveredOption];
-                bool offH = enabled != null && hoveredOption < enabled.Length && !enabled[hoveredOption];
-                SizeF fm = HudStyle.Measure(full, true, 13f);
-                float w = fm.Width + 24f, ph = fm.Height + 8f;
-                var pill = new RectangleF(c.X - w / 2f, c.Y + RadialOuter + 10f, w, ph);
-                g.DrawRectangle(new RectangleF(pill.X - 1f, pill.Y - 1f, pill.Width + 2f, pill.Height + 2f), HudStyle.Border);
-                g.DrawRectangle(pill, RadialNavyDark);
-                g.DrawRectangle(new RectangleF(pill.X, pill.Bottom - 2f, pill.Width, 2f), offH ? HudStyle.Muted : RadialGold);
-                HudStyle.Text(g, full, true, 13f, pill.X + 12f, Core.RadialLayout.CenterTextY(pill.Y, pill.Height - 2f, fm.Height),
-                    offH ? HudStyle.Muted : HudStyle.White);
-            }
+            // The hovered-label pill under the wheel was removed: the slice itself shows what is being clicked.
         }
 
         /// <summary>
