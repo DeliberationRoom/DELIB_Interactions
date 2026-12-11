@@ -212,19 +212,7 @@ namespace DELIB_Interactions
                 }
             }
 
-            // Title (sub-menu name / page) above: small caps-style header with an accent underline.
-            if (!string.IsNullOrEmpty(title))
-            {
-                string t = title.ToUpperInvariant();
-                float tSize = 13f;
-                SizeF tm = HudStyle.Measure(t, true, tSize);
-                float tw = tm.Width + 20f, th = tm.Height + 8f;
-                var head = new RectangleF(c.X - tw / 2f, c.Y - RadialOuter - th - 10f, tw, th);
-                g.DrawRectangle(new RectangleF(head.X - 1f, head.Y - 1f, head.Width + 2f, head.Height + 2f), HudStyle.Border);
-                g.DrawRectangle(head, RadialNavyDark);
-                g.DrawRectangle(new RectangleF(head.X, head.Bottom - 2f, head.Width, 2f), RadialGold);
-                HudStyle.Text(g, t, true, tSize, head.X + 10f, Core.RadialLayout.CenterTextY(head.Y, head.Height - 2f, tm.Height), HudStyle.White);
-            }
+            // Titles above the wheel (sub-menu name / self header / page) were removed as unnecessary.
             // The hovered-label pill under the wheel was removed: the slice itself shows what is being clicked.
         }
 
